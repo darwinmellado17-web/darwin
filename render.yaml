@@ -1,0 +1,11 @@
+services:
+  - type: web
+    runtime: static
+    name: bandejazos-costeo
+    buildCommand: node scripts/build.mjs
+    staticPublishPath: ./public
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
