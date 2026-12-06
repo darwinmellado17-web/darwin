@@ -449,10 +449,14 @@ function render() {
   const isDishes=view==='dishes', isSupplies=view==='items', isOffers=view==='offers';
   const isSuspended=view==='suspended', isDishList=isDishes||isSuspended, isMenu=view==='menu';
   const offers=bestOffers(state.items,state.offers);
+  const itemsByType=(row,columns)=>['Abarrotes','Verduras','Frutas','Carnes','Especias','Otros'].flatMap(type=>{
+    const entries=state.items.filter(i=>itemCategory(i)===type&&inCategory(i)).sort((a,b)=>a.name.localeCompare(b.name,'es')).flatMap(row);
+    return entries.length?[`<tr class="section-row"><th colspan="${columns}">${type}</th></tr>`,...entries]:[];
+  });
   const inCategory=item=>categoryFilter==='all'||itemCategory(item)===categoryFilter;
   $('categoryFilter').hidden=!isSupplies&&!isOffers;
   $('heading').textContent=dashboard?'Dashboard':isDishes?'BANDEJAZOS':isMenu?'CARTA RESTAURANTE':isSuspended?'BANDEJAZOS SUPENDIDOS':isSupplies?'Insumos':isOffers?'Cotizaciones':'Subrecetas';
-  $('description').textContent=dashboard?'Precios, cobertura de la carta y cotizaciones.':isDishes?'Revisa el costo por porción y decide cuándo actualizar el precio de venta.':isMenu?'Platillos vigentes con el precio publicado.':isSupplies?'Compara la mejor oferta con el costo usado en tus recetas.':isOffers?'Registra y compara ofertas de compra por insumo y proveedor.':isSuspended?'Abre una ficha para volver a habilitar un bandejazo.':'Consulta el costo por porción de las salsas y ajusta su rendimiento.';
+  $('description').textContent=dashboard?'Precios, cobertura de la carta y cotizaciones.':isDishes?'Revisa el costo por porción y decide cuándo actualizar el precio de venta.':isMenu?'Platillos vigentes con el precio publicado.':isSupplies?'Compara la mejor oferta con el costo usado en tus recetas.':isOffers?'Consulta el proveedor y el costo vigente de cada insumo junto con las cotizaciones registradas.':isSuspended?'Abre una ficha para volver a habilitar un bandejazo.':'Consulta el costo por porción de las salsas y ajusta su rendimiento.';
   $('create').hidden=!canEdit||isMenu||isSuspended||dashboard;
   $('create').textContent=isDishes?'AGREGAR NUEVA RECETA':isOffers?'＋ Agregar cotización':isSupplies?'＋ Agregar insumo':'＋ Agregar subreceta';
   $('find').placeholder=(isDishList||isMenu)?'Buscar bandejazo…':(isSupplies||isOffers)?'Buscar insumo o proveedor…':'Buscar subreceta…';
@@ -477,18 +481,29 @@ function render() {
       return `<tr><th scope="row">${escape(d.name)}</th><td>${money(q.cost)}</td><td>${money(d.price)}</td><td class="suggested">${money(q.suggested)}</td><td>${money(extraMargin(d.price,q.suggested))}</td><td class="recipe-cell"><span class="recipe-actions"><span class="badge ${badge}">${label}</span><button class="quiet" data-dish="${escape(d.id)}">Ver receta</button></span></td></tr>`;
     });
   } else if(isSupplies) {
-    labels=['Insumo','Presentación de costeo','Costo vigente','Mejor precio equivalente','Proveedor de la oferta',''];
-    rows=state.items.filter(i=>inCategory(i)&&matches(i.name,i.provider,offers.get(i.id)?.offer.provider||'')).map(i=>{
+    labels=['Insumo','Proveedor vigente','Presentación de costeo','Costo vigente','Mejor precio equivalente','Proveedor de la oferta',''];
+    rows=itemsByType(i=>{
       const best=offers.get(i.id);
+      if(!matches(i.name,i.provider||'',itemCategory(i),best?.offer.provider||''))return [];
       const applicable=canEdit&&best&&(Math.abs((i.price??-1)-best.price)>1e-9 || i.provider!==best.offer.provider);
-      return `<tr><th scope="row">${escape(i.name)}<small>${itemCategory(i)}</small></th><td>${number(i.qty)} ${escape(i.unit)}</td><td>${money(i.price)}</td><td class="suggested">${best?money(best.price):'Sin oferta comparable'}</td><td>${best?escape(best.offer.provider):'—'}${best?`<small>${money(best.offer.price)} por ${number(best.offer.qty)} ${escape(best.offer.unit)}</small>`:''}</td><td>${applicable?`<button class="quiet" data-adopt="${escape(i.id)}">Usar mejor precio</button> `:''}<button class="quiet" data-item="${escape(i.id)}">Editar</button></td></tr>`;
-    });
+      return [`<tr><th scope="row">${escape(i.name)}</th><td>${escape(i.provider)||'Sin proveedor'}</td><td>${number(i.qty)} ${escape(i.unit)}</td><td>${money(i.price)}</td><td class="suggested">${best?money(best.price):'Sin oferta comparable'}</td><td>${best?escape(best.offer.provider):'—'}${best?`<small>${money(best.offer.price)} por ${number(best.offer.qty)} ${escape(best.offer.unit)}</small>`:''}</td><td>${applicable?`<button class="quiet" data-adopt="${escape(i.id)}">Usar mejor precio</button> `:''}${canEdit?`<button class="quiet" data-item="${escape(i.id)}">Editar</button>`:''}</td></tr>`];
+    },labels.length);
   } else if(isOffers) {
-    labels=['Insumo','Proveedor','Fecha','Presentación','Precio cotizado','Comparación',''];
-    rows=[...state.offers].reverse().map(o=>[o,engine.byId.get(o.itemId)]).filter(([o,i])=>i&&inCategory(i)&&matches(i.name,o.provider)).map(([o,i])=>{
-      const comparison=equivalentPrice(i,o)===null?'Unidad no comparable':offers.get(i.id)?.offer.id===o.id?'Mejor oferta':'Comparable';
-      return `<tr><th scope="row">${escape(i.name)}<small>${itemCategory(i)}</small></th><td>${escape(o.provider)}</td><td>${escape(o.date)}</td><td>${number(o.qty)} ${escape(o.unit)}</td><td>${money(o.price)}</td><td>${comparison}</td><td><button class="quiet" data-offer="${escape(o.id)}">Editar</button></td></tr>`;
-    });
+    labels=['Insumo','Proveedor','Fecha','Presentación','Precio','Referencia',''];
+    const byItem=new Map();
+    for(const offer of state.offers) {
+      if(!byItem.has(offer.itemId))byItem.set(offer.itemId,[]);
+      byItem.get(offer.itemId).push(offer);
+    }
+    rows=itemsByType(i=>{
+      const quotes=(byItem.get(i.id)||[]).filter(o=>matches(i.name,o.provider,itemCategory(i)));
+      const base=matches(i.name,i.provider||'',itemCategory(i))||quotes.length;
+      const current=base?[`<tr><th scope="row">${escape(i.name)}</th><td>${escape(i.provider)||'Sin proveedor'}</td><td>${escape(i.updated)||'—'}</td><td>${number(i.qty)} ${escape(i.unit)}</td><td>${finite(i.price)?money(i.price):'Sin precio'}</td><td>Costo vigente</td><td>${canEdit?`<button class="quiet" data-quote-item="${escape(i.id)}">Cotizar</button>`:''}</td></tr>`]:[];
+      return [...current,...quotes.sort((a,b)=>b.date.localeCompare(a.date)).map(o=>{
+        const comparison=equivalentPrice(i,o)===null?'Unidad no comparable':offers.get(i.id)?.offer.id===o.id?'Mejor oferta':'Cotización';
+        return `<tr><th scope="row">${escape(i.name)}</th><td>${escape(o.provider)}</td><td>${escape(o.date)}</td><td>${number(o.qty)} ${escape(o.unit)}</td><td>${money(o.price)}</td><td>${comparison}</td><td>${canEdit?`<button class="quiet" data-offer="${escape(o.id)}">Editar</button>`:''}</td></tr>`;
+      })];
+    },labels.length);
   } else {
     labels=['Subreceta','Rendimiento del lote','Costo por porción',''];
     rows=state.subs.filter(i=>matches(i.name)).map(i=>`<tr><th scope="row">${escape(i.name)}</th><td>${number(i.qty)} porciones</td><td class="suggested">${money(engine.unitCost(i))}</td><td><button class="quiet" data-item="${escape(i.id)}">Editar rendimiento</button></td></tr>`);
@@ -620,6 +635,7 @@ $('listing').addEventListener('click',async e=>{
   if (!canEdit && !button?.dataset.dish) return;
   if(button?.dataset.dish) openDish(state.dishes.find(d=>d.id===button.dataset.dish));
   if(button?.dataset.item) openItem(engine.byId.get(button.dataset.item));
+  if(button?.dataset.quoteItem) openOffer(null,engine.byId.get(button.dataset.quoteItem));
   if(button?.dataset.offer) openOffer(state.offers.find(o=>o.id===button.dataset.offer));
   if(button?.dataset.adopt) {
     const best=bestOffers(state.items,state.offers).get(button.dataset.adopt);
@@ -779,8 +795,8 @@ function fillOfferHint() {
   const item=findOfferedItem();
   $('offerHint').textContent=item?`Presentación de costeo: ${number(item.qty)} ${item.unit}.`:'';
 }
-function openOffer(offer) {
-  offerDraft=offer||{id:id(),date:dateNow()};
+function openOffer(offer, itemToQuote) {
+  offerDraft=offer||{id:id(),date:dateNow(),itemId:itemToQuote?.id,qty:itemToQuote?.qty,unit:itemToQuote?.unit};
   const item=engine.byId.get(offerDraft.itemId);
   $('offerTitle').textContent=offer?'Editar cotización':'Agregar cotización';
   $('offerItems').innerHTML=state.items.map(i=>`<option value="${escape(itemLabel(i))}">`).join('');
