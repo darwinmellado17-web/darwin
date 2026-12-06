@@ -391,16 +391,28 @@ async function persist(next,message) {
   }
 }
 function announce(message) { $('notice').textContent=message; }
-const sections=['Pa arrancar','Los bravos','Panzones','Postres','Guarniciones','Otros'];
+const sections=['Pa arrancar','Cevillanos','Los salteados','Los bravos','Picoteo Power','Panzones','Azúcar','Guarniciones','Otros'];
+const printedSections=new Map([
+  ['Pa arrancar',['d4','d5','d8']],
+  ['Cevillanos',['d6','d7','d9','d10']],
+  ['Los salteados',['d11','d12','d13','d14','d15','d16','d17']],
+  ['Los bravos',['d18','d19','d21','d22','d42','d43','d44','d45','d46','d47','d48','d49','d50','d51']],
+  ['Picoteo Power',['d23','d24','d25','d26','d27','d28','d29','d30','d31','d32']],
+  ['Panzones',['d33','d34','d35','d36','d40']],
+  ['Azúcar',['d38','d39','d41']]
+].flatMap(([section,ids])=>ids.map(id=>[id,section])));
 function dishSection(dish) {
+  const printed=printedSections.get(dish.id);
+  if(dish.category==='Pa arrancar' && printed) return printed;
+  if(dish.category==='Postres') return 'Azúcar';
   if(sections.includes(dish.category)) return dish.category;
-  if(/CHOLO CESAR|CAUSA|LECHE DE TIGRE/i.test(dish.name)) return 'Pa arrancar';
-  return ({
-    PIQUEOS:'Pa arrancar',CEVICHE:'Pa arrancar',FONDOS:'Los bravos',
-    'LOMO S. ELECCION':'Los bravos',CHARLY:'Los bravos','CHARLY HAWAIANA':'Los bravos',
-    PANZONES:'Panzones',POSTRES:'Postres',GUARNICIONES:'Guarniciones'
+  return printed||({
+    PIQUEOS:'Picoteo Power',CEVICHE:'Cevillanos',FONDOS:'Los bravos',
+    'LOMO S. ELECCION':'Los salteados',CHARLY:'Los bravos','CHARLY HAWAIANA':'Los bravos',
+    PANZONES:'Panzones',POSTRES:'Azúcar',GUARNICIONES:'Guarniciones'
   })[dish.category]||'Otros';
 }
+const appearsOnMenu=dish=>dish.suspended!==true&&finite(dish.price);
 const extraMargin=(price,suggested)=>finite(price)&&finite(suggested)?Math.round((price-suggested)*100)/100:null;
 function groupDishes(entries, columns, row) {
   return sections.flatMap(section=>{
@@ -430,7 +442,7 @@ function render() {
   let rows, labels;
   if(isMenu) {
     labels=['Bandejazo','Precio publicado'];
-    rows=groupDishes(state.dishes.filter(d=>!d.suspended&&finite(d.price)&&matches(d.name,dishSection(d))).map(d=>[d]),labels.length,
+    rows=groupDishes(state.dishes.filter(d=>appearsOnMenu(d)&&matches(d.name,dishSection(d))).map(d=>[d]),labels.length,
       ([d])=>`<tr><th scope="row">${escape(d.name)}</th><td class="suggested">${money(d.price)}</td></tr>`);
   } else if(isDishList) {
     labels=['Bandejazo','Costo por porción','Precio vigente','PRECIO SUGERIDO','MARGEN ADICIONAL','Estado',''];
