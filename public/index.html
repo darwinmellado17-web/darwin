@@ -65,7 +65,7 @@ fieldset{border:1px solid var(--border);border-radius:8px;margin:12px 0 0;paddin
 .error{color:#9a3828;font-size:.88rem;min-height:10px}
 @media(max-width:860px){.shell{grid-template-columns:1fr}aside{padding:12px 18px;gap:10px;border-right:0;border-bottom:3px solid var(--brand-pink)}.brand{justify-content:flex-start}.brand img{max-width:112px}nav{display:flex;flex-wrap:wrap}aside small{display:none}main{padding:26px 16px}.dish-fields{grid-template-columns:1fr 1fr}}
 @media(max-width:530px){.summary{gap:6px}.metric{padding:10px}.metric strong{font-size:1.6rem}.line{grid-template-columns:repeat(3,minmax(0,1fr))}.ingredientName{grid-column:1/-1}.lineValue{min-width:0}.header{align-items:flex-start}}
-.login{max-width:430px;margin:6vh auto;padding:24px}.login img{background:#000;border-radius:10px}.login h1{font-size:2.4rem}.login form{display:grid;gap:12px}.section-row th{background:#f3e8ef;color:#690448;font-weight:750;text-align:left}thead th{white-space:nowrap}.dashboard-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-bottom:20px}.dashboard-bar{margin:12px 0}.dashboard-bar progress{width:100%;accent-color:var(--brand-pink)}.dashboard-panels li strong{display:inline;font-size:inherit;margin-left:.4em}</style>
+.login{max-width:430px;margin:6vh auto;padding:24px}.login img{background:#000;border-radius:10px}.login h1{font-size:2.4rem}.login form{display:grid;gap:12px}.section-row th{background:#f3e8ef;color:#690448;font-weight:750;text-align:left}thead th{white-space:nowrap}.dashboard-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-bottom:20px}.dashboard-bar{margin:12px 0}.dashboard-bar progress{width:100%;accent-color:var(--brand-pink)}.dashboard-panels li strong{display:inline;font-size:inherit;margin-left:.4em}.catalog-search{display:grid;gap:10px;justify-items:start;flex:1 1 270px}.catalog-search #find{width:min(100%,380px)}.toolbar{align-items:start}</style>
 </head>
 <body>
 <section id="signIn" class="login">
@@ -82,10 +82,10 @@ fieldset{border:1px solid var(--border);border-radius:8px;margin:12px 0 0;paddin
 <small>Datos guardados en Supabase.</small><button class="secondary" id="logout">Cerrar sesión</button><small hidden></small>
 </aside>
 <main>
-<header class="header" style="display:grid;justify-items:start"><button class="primary" id="create"></button><div><h1 id="heading">BANDEJAZOS</h1><p id="description"></p></div></header>
+<header class="header" style="display:grid;justify-items:start"><div><h1 id="heading">BANDEJAZOS</h1><p id="description"></p></div></header>
 <section id="summary" class="summary" aria-label="Resumen de platillos"></section>
 <section class="card"><div class="toolbar">
-<input id="find" type="search" aria-label="Buscar en el catálogo">
+<div class="catalog-search"><input id="find" type="search" aria-label="Buscar en el catálogo"><button class="primary" id="create"></button></div>
 <select id="filter" aria-label="Estado del precio"><option value="all">Todos los estados</option><option value="review">Por revisar</option><option value="ok">Al día</option><option value="pending">Pendiente de ficha</option></select>
 <select id="categoryFilter" aria-label="Categoría de insumo" hidden></select>
 </div><div id="listing"></div></section>
@@ -102,7 +102,7 @@ fieldset{border:1px solid var(--border);border-radius:8px;margin:12px 0 0;paddin
 <label>Porciones que rinde el lote<input id="yieldQty" type="number" min="1" step="1" required></label>
 </div>
 <p id="worksheetNote"></p>
-<button id="convert" class="secondary" type="button">Pasar a ficha editable</button>
+<button id="convert" class="secondary" type="button">Editar receta</button>
 <div class="section"><h3>Insumos del lote</h3><div id="lines"></div><button class="secondary" id="addLine" type="button">＋ Agregar insumo</button></div>
 <datalist id="catalog"></datalist>
 <details id="rules"><summary>Parámetros de restaurante alto e intermedio</summary><div id="ruleFields"></div></details>
@@ -474,7 +474,7 @@ function render() {
     labels=['Bandejazo','Costo por porción','Precio vigente','PRECIO SUGERIDO','MARGEN ADICIONAL','Estado',''];
     rows=groupDishes(quotes.filter(([d,q])=>matches(d.name,dishSection(d))&&(filter==='all'||status(d,q)[1]===filter)),labels.length,([d,q])=>{
       const [label,badge]=status(d,q);
-      return `<tr><th scope="row">${escape(d.name)}</th><td>${money(q.cost)}</td><td>${money(d.price)}</td><td class="suggested">${money(q.suggested)}</td><td>${money(extraMargin(d.price,q.suggested))}</td><td><span class="badge ${badge}">${label}</span></td><td><button class="quiet" data-dish="${escape(d.id)}">Abrir ficha</button></td></tr>`;
+      return `<tr><th scope="row">${escape(d.name)}</th><td>${money(q.cost)}</td><td>${money(d.price)}</td><td class="suggested">${money(q.suggested)}</td><td>${money(extraMargin(d.price,q.suggested))}</td><td><span class="badge ${badge}">${label}</span></td><td><button class="quiet" data-dish="${escape(d.id)}">Ver receta</button></td></tr>`;
     });
   } else if(isSupplies) {
     labels=['Insumo','Presentación de costeo','Costo vigente','Mejor precio equivalente','Proveedor de la oferta',''];
@@ -500,7 +500,9 @@ function updateChoices() {
   $('catalog').innerHTML=engine.items.map(i=>`<option value="${escape(itemLabel(i))}">`).join('');
 }
 const resolveItem = value => engine.items.find(i=>itemLabel(i)===value) || engine.items.find(i=>normalize(i.name)===normalize(value));
+let editingRecipe=false;
 function openDish(dish) {
+  editingRecipe=!dish;
   draft=dish ? structuredClone(dish) : {
     id:id(),name:'',category:'Ficha propia',price:null,custom:true,date:dateNow(),yieldQty:1,rules:defaults(),
     lines:[{item:null,qty:null,merma:0}]
@@ -509,26 +511,26 @@ function openDish(dish) {
   draft.yieldQty ||= 1;
   draft.lines ||= [];
   draft.modified ||= '';
-  $('dishTitle').textContent=dish?'Ficha de costeo':'Agregar nueva receta';
+  $('dishTitle').textContent=dish?'Ver receta':'Agregar nueva receta';
   $('dishName').value=draft.name;
   $('dishSection').innerHTML=sections.map(section=>`<option>${section}</option>`).join('');
   $('dishSection').value=dishSection(draft);
   $('menuPrice').value=draft.price??'';
-  $('dishSection').disabled=$('menuPrice').disabled=!canEdit;
-  $('saveMenu').hidden=!dish||!canEdit;
+  $('dishSection').disabled=$('menuPrice').disabled=!canEdit||!editingRecipe;
+  $('saveMenu').hidden=true;
   $('created').value=draft.date||'';
   $('modified').value=draft.modified || (dish?'':'Se asigna al guardar');
   $('yieldQty').value=draft.yieldQty;
   $('dishError').textContent='';
-  $('convert').hidden=draft.custom||!canEdit;
+  $('convert').hidden=!dish||!canEdit;
   $('worksheetNote').hidden=draft.custom;
   $('worksheetNote').textContent=draft.ref?'Ficha importada. El precio conserva las fórmulas de Excel.':'Ficha pendiente en el comparativo original.';
-  $('yieldQty').disabled=!draft.custom||!canEdit;
-  $('dishName').disabled=!draft.custom||!canEdit;
-  $('addLine').hidden=!draft.custom||!canEdit;
-  $('saveDish').hidden=!draft.custom||!canEdit;
+  $('yieldQty').disabled=!editingRecipe||!canEdit;
+  $('dishName').disabled=!editingRecipe||!canEdit;
+  $('addLine').hidden=!editingRecipe||!canEdit;
+  $('saveDish').hidden=!editingRecipe||!canEdit;
   refreshSuspension();
-  $('rules').hidden=!draft.custom||!canEdit;
+  $('rules').hidden=!editingRecipe||!canEdit;
   $('rules').open=false;
   renderRules();
   updateChoices();
@@ -545,13 +547,13 @@ function renderLines() {
   $('lines').innerHTML=draft.lines.map((line,i)=>{
     const item=engine.byId.get(line.item), portion=item?.unit==='porción';
     const name=item?itemLabel(item):line.name||'';
-    const disabled=draft.custom&&canEdit?'':'disabled';
+    const disabled=editingRecipe&&canEdit?'':'disabled';
     return `<div class="line" data-index="${i}">
       <label class="ingredientName">Insumo o subreceta<input list="catalog" autocomplete="off" data-field="item" value="${escape(name)}" placeholder="Busca en el catálogo" ${disabled}></label>
       <label class="amount"><span>${portion?'Porciones':`Cantidad bruta${item||line.unit?' · '+escape(item?.unit||line.unit):''}`}</span><input type="number" min="0.0001" step="any" data-field="qty" value="${line.qty??''}" ${disabled}></label>
       <label class="waste" ${portion?'hidden':''}>Merma %<input type="number" min="0" max="100" step="any" data-field="merma" value="${line.merma??0}" ${disabled}></label>
       <div class="lineValue"><span data-net></span><strong data-line-cost></strong></div>
-      ${draft.custom&&canEdit?'<button class="remove" type="button" data-remove aria-label="Quitar insumo">×</button>':''}
+      ${editingRecipe&&canEdit?'<button class="remove" type="button" data-remove aria-label="Quitar insumo">×</button>':''}
     </div>`;
   }).join('');
 }
@@ -657,18 +659,23 @@ $('dishForm').addEventListener('input',e=>{
   }
   refreshQuote();
 });
-$('convert').addEventListener('click',async ()=>{
+$('convert').addEventListener('click',()=>{
+  if(!canEdit||editingRecipe)return;
+  const wasImported=!draft.custom;
+  editingRecipe=true;
   draft.custom=true;
+  $('dishTitle').textContent='Editar receta';
   if(!draft.lines.length) draft.lines.push({item:null,qty:null,merma:0});
-  $('dishName').disabled=$('yieldQty').disabled=false;
+  $('dishName').disabled=$('yieldQty').disabled=$('dishSection').disabled=$('menuPrice').disabled=false;
   $('convert').hidden=$('worksheetNote').hidden=true;
-  $('addLine').hidden=$('saveDish').hidden=$('rules').hidden=false;
-  $('dishError').textContent='Revisa los insumos vinculados, el rendimiento del lote y los parámetros antes de guardar.';
-  renderLines(); refreshQuote();
+  $('addLine').hidden=$('saveDish').hidden=$('rules').hidden=$('saveMenu').hidden=false;
+  if(wasImported) $('dishError').textContent='Al guardar la receta, el costo se calculará con los insumos y parámetros de esta ficha.';
+  renderLines();
+  refreshQuote();
 });
 $('dishForm').addEventListener('submit',async e=>{
   e.preventDefault();
-  if(!draft.custom)return;
+  if(!editingRecipe||!canEdit)return;
   const q=engine.quote(draft);
   if(!draft.name.trim()||!Number.isInteger(draft.yieldQty)||draft.yieldQty<1||!finite(q.suggested)||
     draft.lines.some(line=>line.item&&(!(line.qty>0)||!(line.merma>=0&&line.merma<=100)))||
