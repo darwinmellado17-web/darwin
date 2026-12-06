@@ -65,7 +65,7 @@ fieldset{border:1px solid var(--border);border-radius:8px;margin:12px 0 0;paddin
 .error{color:#9a3828;font-size:.88rem;min-height:10px}
 @media(max-width:860px){.shell{grid-template-columns:1fr}aside{padding:12px 18px;gap:10px;border-right:0;border-bottom:3px solid var(--brand-pink)}.brand{justify-content:flex-start}.brand img{max-width:112px}nav{display:flex;flex-wrap:wrap}aside small{display:none}main{padding:26px 16px}.dish-fields{grid-template-columns:1fr 1fr}}
 @media(max-width:530px){.summary{gap:6px}.metric{padding:10px}.metric strong{font-size:1.6rem}.line{grid-template-columns:repeat(3,minmax(0,1fr))}.ingredientName{grid-column:1/-1}.lineValue{min-width:0}.header{align-items:flex-start}}
-.login{max-width:430px;margin:6vh auto;padding:24px}.login img{background:#000;border-radius:10px}.login h1{font-size:2.4rem}.login form{display:grid;gap:12px}.section-row th{background:#f3e8ef;color:#690448;font-weight:750;text-align:left}thead th{white-space:nowrap}.dashboard-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-bottom:20px}.dashboard-bar{margin:12px 0}.dashboard-bar progress{width:100%;accent-color:var(--brand-pink)}.dashboard-panels li strong{display:inline;font-size:inherit;margin-left:.4em}.catalog-search{display:grid;gap:10px;justify-items:start;flex:1 1 270px}.catalog-search #find{width:min(100%,380px)}.toolbar{align-items:start}</style>
+.login{max-width:430px;margin:6vh auto;padding:24px}.login img{background:#000;border-radius:10px}.login h1{font-size:2.4rem}.login form{display:grid;gap:12px}.section-row th{background:#f3e8ef;color:#690448;font-weight:750;text-align:left}thead th{white-space:nowrap}.dashboard-panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px;margin-bottom:20px}.dashboard-bar{margin:12px 0}.dashboard-bar progress{width:100%;accent-color:var(--brand-pink)}.dashboard-panels li strong{display:inline;font-size:inherit;margin-left:.4em}.catalog-search{display:grid;gap:10px;justify-items:start;flex:1 1 270px}.catalog-search #find{width:min(100%,380px)}.toolbar{align-items:start}.recipe-actions{display:inline-flex;gap:8px;align-items:center;white-space:nowrap}.recipe-cell{position:sticky;right:0;background:#fff;z-index:1;box-shadow:-5px 0 8px #0001}thead .recipe-cell{background:#211820}#dishForm>.actions{position:sticky;bottom:-24px;background:#fff;padding:12px 0;z-index:2}#dishError{position:sticky;bottom:62px;background:#fff;z-index:2} @media(max-width:560px){.recipe-actions{display:grid;justify-items:end;gap:4px}.recipe-cell{padding:6px}.recipe-actions button{padding:6px 8px}}</style>
 </head>
 <body>
 <section id="signIn" class="login">
@@ -89,12 +89,12 @@ fieldset{border:1px solid var(--border);border-radius:8px;margin:12px 0 0;paddin
 <select id="filter" aria-label="Estado del precio"><option value="all">Todos los estados</option><option value="review">Por revisar</option><option value="ok">Al día</option><option value="pending">Pendiente de ficha</option></select>
 <select id="categoryFilter" aria-label="Categoría de insumo" hidden></select>
 </div><div id="listing"></div></section>
-<section id="dashboard" hidden aria-label="Resumen del negocio"></section><div class="actions"><button id="exportExcel" class="secondary" type="button">Exportar Excel</button><button id="importExcel" class="secondary" type="button" hidden>Importar Excel</button><input id="excelFile" type="file" accept=".xlsx" hidden></div><p id="notice" role="status"></p><button id="refreshData" class="secondary">Recargar datos</button>
+<section id="dashboard" hidden aria-label="Resumen del negocio"></section><div class="actions"><button id="exportExcel" class="secondary" type="button">Exportar Excel</button><button id="importExcel" class="secondary" type="button" hidden>Importar Excel</button><input id="excelFile" type="file" accept=".xlsx" hidden></div><p id="notice" role="status"></p><button id="refreshData" class="secondary">Actualizar datos</button>
 </main>
 </div>
 <dialog id="dishModal" aria-labelledby="dishTitle">
 <div class="dialog-head"><h2 id="dishTitle"></h2><button type="button" class="close" data-close aria-label="Cerrar ficha">×</button></div>
-<form id="dishForm">
+<form id="dishForm" novalidate>
 <div class="fields dish-fields">
 <label>Nombre del platillo<input id="dishName" required maxlength="120"></label><label>Sección<select id="dishSection"></select></label><label>Precio publicado (S/)<input id="menuPrice" type="number" min="0" step="0.01"></label><button class="secondary" id="saveMenu" type="button">Guardar sección y precio</button>
 <label>Fecha de ingreso<input id="created" type="date" readonly></label>
@@ -471,10 +471,10 @@ function render() {
     rows=groupDishes(state.dishes.filter(d=>appearsOnMenu(d)&&matches(d.name,dishSection(d))).map(d=>[d]),labels.length,
       ([d])=>`<tr><th scope="row">${escape(d.name)}</th><td class="suggested">${money(d.price)}</td></tr>`);
   } else if(isDishList) {
-    labels=['Bandejazo','Costo por porción','Precio vigente','PRECIO SUGERIDO','MARGEN ADICIONAL','Estado',''];
+    labels=['Bandejazo','Costo por porción','Precio vigente','PRECIO SUGERIDO','MARGEN ADICIONAL','Estado y receta'];
     rows=groupDishes(quotes.filter(([d,q])=>matches(d.name,dishSection(d))&&(filter==='all'||status(d,q)[1]===filter)),labels.length,([d,q])=>{
       const [label,badge]=status(d,q);
-      return `<tr><th scope="row">${escape(d.name)}</th><td>${money(q.cost)}</td><td>${money(d.price)}</td><td class="suggested">${money(q.suggested)}</td><td>${money(extraMargin(d.price,q.suggested))}</td><td><span class="badge ${badge}">${label}</span></td><td><button class="quiet" data-dish="${escape(d.id)}">Ver receta</button></td></tr>`;
+      return `<tr><th scope="row">${escape(d.name)}</th><td>${money(q.cost)}</td><td>${money(d.price)}</td><td class="suggested">${money(q.suggested)}</td><td>${money(extraMargin(d.price,q.suggested))}</td><td class="recipe-cell"><span class="recipe-actions"><span class="badge ${badge}">${label}</span><button class="quiet" data-dish="${escape(d.id)}">Ver receta</button></span></td></tr>`;
     });
   } else if(isSupplies) {
     labels=['Insumo','Presentación de costeo','Costo vigente','Mejor precio equivalente','Proveedor de la oferta',''];
@@ -493,7 +493,7 @@ function render() {
     labels=['Subreceta','Rendimiento del lote','Costo por porción',''];
     rows=state.subs.filter(i=>matches(i.name)).map(i=>`<tr><th scope="row">${escape(i.name)}</th><td>${number(i.qty)} porciones</td><td class="suggested">${money(engine.unitCost(i))}</td><td><button class="quiet" data-item="${escape(i.id)}">Editar rendimiento</button></td></tr>`);
   }
-  $('listing').innerHTML=`<table><thead><tr>${labels.map(x=>`<th scope="col">${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td class="empty" colspan="${labels.length}">Sin resultados.</td></tr>`}</tbody></table>`;
+  $('listing').innerHTML=`<table><thead><tr>${labels.map(x=>`<th scope="col" ${x==='Estado y receta'?'class="recipe-cell"':''}>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td class="empty" colspan="${labels.length}">Sin resultados.</td></tr>`}</tbody></table>`;
 }
 const itemLabel = item => item.name+' · '+(item.provider||item.unit)+' ['+item.id+']';
 function updateChoices() {
@@ -529,6 +529,7 @@ function openDish(dish) {
   $('dishName').disabled=!editingRecipe||!canEdit;
   $('addLine').hidden=!editingRecipe||!canEdit;
   $('saveDish').hidden=!editingRecipe||!canEdit;
+  $('saveDish').textContent=dish?'Actualizar receta':'Guardar receta';
   refreshSuspension();
   $('rules').hidden=!editingRecipe||!canEdit;
   $('rules').open=false;
@@ -676,20 +677,25 @@ $('convert').addEventListener('click',()=>{
 $('dishForm').addEventListener('submit',async e=>{
   e.preventDefault();
   if(!editingRecipe||!canEdit)return;
-  const q=engine.quote(draft);
-  if(!draft.name.trim()||!Number.isInteger(draft.yieldQty)||draft.yieldQty<1||!finite(q.suggested)||
+  $('dishError').textContent='';
+  const rulesValid=['high','mid'].every(profile=>['mpd','tax','service'].every(key=>{
+    const value=draft.rules?.[profile]?.[key];
+    return finite(value)&&value>=(key==='mpd'?0.01:0)&&value<=100;
+  }));
+  if(!draft.name.trim()||!Number.isInteger(draft.yieldQty)||draft.yieldQty<1||!rulesValid||
     draft.lines.some(line=>line.item&&(!(line.qty>0)||!(line.merma>=0&&line.merma<=100)))||
-    draft.lines.some(line=>!line.item&&!finite(line.fallback))) {
-    $('dishError').textContent='Completa el nombre, el rendimiento, los parámetros y los insumos con un costo válido.'; return;
+    draft.lines.some(line=>!line.item&&!finite(line.fallback)&&Boolean(line.name||line.qty))) {
+    $('dishError').textContent='Revisa el nombre, las porciones, los parámetros y las cantidades de los insumos.'; return;
   }
   if(!$('menuPrice').reportValidity()) return;
+  draft.lines=draft.lines.filter(line=>line.item||finite(line.fallback));
   draft.category=$('dishSection').value;
   draft.price=inputNumber($('menuPrice').value);
   const next=structuredClone(state);
   draft.name=draft.name.trim(); draft.date ||=dateNow(); draft.modified=dateNow();
   const i=next.dishes.findIndex(d=>d.id===draft.id);
   if(i<0) next.dishes.unshift(draft); else next.dishes[i]=draft;
-  if(await persist(next,'Ficha guardada.')) $('dishModal').close();
+  if(await persist(next,i<0?'Receta guardada.':'Receta actualizada.')) $('dishModal').close();
 });
 function refreshSuspension() {
   const button=$('toggleSuspension');
@@ -698,16 +704,30 @@ function refreshSuspension() {
   button.textContent=draft.suspended?'Volver a habilitar':'Pasar a BANDEJAZOS SUPENDIDOS';
 }
 $('toggleSuspension').addEventListener('click',async ()=>{
-  const next=structuredClone(state), dish=next.dishes.find(d=>d.id===draft.id);
-  if(!dish) return;
-  dish.suspended=!dish.suspended;
-  dish.modified=dateNow();
-  const message=dish.suspended?'Bandejazo enviado a BANDEJAZOS SUPENDIDOS.':'Bandejazo habilitado nuevamente.';
-  if(!await persist(next,message)) return;
-  draft.suspended=dish.suspended;
-  draft.modified=dish.modified;
-  $('modified').value=dish.modified;
-  refreshSuspension();
+  const dish=state.dishes.find(d=>d.id===draft.id);
+  if(!dish||!canEdit||busy)return;
+  const desired=!dish.suspended;
+  busy=true;
+  $('toggleSuspension').disabled=true;
+  $('dishError').textContent='';
+  try {
+    await database.setSuspended(dish.id,desired);
+    try { await loadCatalog(); }
+    catch {
+      dish.suspended=desired;
+      render();
+      announce('Cambio guardado. Pulsa Actualizar datos para sincronizar el catálogo.');
+      $('dishModal').close();
+      return;
+    }
+    $('dishModal').close();
+    announce(desired?'Bandejazo enviado a BANDEJAZOS SUPENDIDOS.':'Bandejazo habilitado nuevamente.');
+  } catch(error) {
+    $('dishError').textContent=error.message;
+  } finally {
+    busy=false;
+    $('toggleSuspension').disabled=false;
+  }
 });
 $('saveMenu').addEventListener('click',async ()=>{
   if(!canEdit||!$('menuPrice').reportValidity())return;
