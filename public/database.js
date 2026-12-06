@@ -31,6 +31,9 @@ const database = (() => {
     },
     clear() { session=undefined; },
     async load() { return request('/rest/v1/rpc/bandejazos_load',{},await token()); },
+    async setSuspended(dishId,suspended) {
+      return request('/rest/v1/rpc/bandejazos_set_suspended',{dish_key:dishId,new_status:suspended},await token());
+    },
     async save(revision,catalog) {
       return request('/rest/v1/rpc/bandejazos_save',{expected_revision:revision,payload:catalog},await token());
     }
