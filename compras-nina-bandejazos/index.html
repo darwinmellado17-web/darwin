@@ -31,8 +31,23 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .pill,.notice{background:#edf2c8;color:#344218}
 .warning{background:#fff0c9;color:#543b0b}
 @media(max-width:520px){header{padding-top:16px;padding-bottom:16px}.brand{gap:10px}.brand-logos img{width:92px;height:53px}#session{width:100%}#session button{padding-inline:11px}}
+
+body[data-brand="nina"]{background:#faf3ee;color:#2e2021}
+body[data-brand="nina"] header{background:#241519;box-shadow:inset 0 -4px #c04142}
+body[data-brand="nina"] .logo-bandejazos{display:none}
+body[data-brand="nina"] .logo-nina{width:132px}
+body[data-brand="nina"] .pill:not(.warning),body[data-brand="nina"] .notice{background:#f6dfe1;color:#722536}
+body[data-brand="bandejazos"]{background:#f4f6e9;color:#222712}
+body[data-brand="bandejazos"] header{background:#1a200e;box-shadow:inset 0 -4px #d8ed42}
+body[data-brand="bandejazos"] header button{background:#303a18;border-color:#9eaa72}
+body[data-brand="bandejazos"] .logo-nina{display:none}
+body[data-brand="bandejazos"] .logo-bandejazos{width:108px}
+body[data-brand="bandejazos"] button.primary,body[data-brand="bandejazos"] nav button.active{background:#d8ed42;border-color:#738118;color:#222808}
+body[data-brand="bandejazos"] .total{color:#394900}
+body[data-brand="bandejazos"] button:hover{border-color:#657517}
+body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 </style></head><body>
-<header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="200"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="299"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
+<header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script>
 <script>
@@ -114,6 +129,7 @@ function alerts(){
 const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
 const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción']];
 function render(){
+ document.body.dataset.brand=areas.find(a=>a.id===role)?.store.toLowerCase()||'general';
  session.innerHTML=role?'<div class="row"><span>'+esc(role)+'</span>'+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
  if(!role){
   app.innerHTML='<section class="card login"><h1>Ingresar</h1><p class="muted">Usa el correo asignado a tu acceso.</p><form id="login"><label>Correo<input type="email" name="email" autocomplete="username" required></label><label>Contraseña<input type="password" name="password" autocomplete="current-password"></label><div class="actions"><button class="primary" name="mode" value="login">Ingresar</button><button name="mode" value="register">Crear cuenta</button><button name="mode" value="reset">Recuperar contraseña</button></div></form>'+(notice?'<p role="status">'+esc(notice)+'</p>':'')+'</section>';
