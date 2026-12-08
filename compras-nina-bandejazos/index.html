@@ -110,7 +110,7 @@ function status(o){
  if(o.cancelledAt) return 'Cancelado';
  if(!o.approvedAt) return 'Por revisar';
  if(!o.lines.some(l=>l.approved>0)) return 'No comprar';
- if(o.finalReceipt) return 'Recepción cerrada';
+ if(o.finalReceipt) return o.lines.some(l=>(l.events||[]).some(e=>e.kind==='Cierre sin entrega'))?'Concluido con faltantes':'Recepción cerrada';
  if(readyToClose(o)) return 'Pendiente de conformidad final';
  if(waitingForDelivery(o)) return 'En espera de entrega';
  return receiptEvents(o).length ? 'Incompleto' : 'Aprobado';
@@ -198,14 +198,14 @@ function adminReceive(){
  const sent=orders.filter(o=>receiptEvents(o).length);
  const waiting=orders.filter(o=>!receiptEvents(o).length);
  function card(o){
-  const events=o.lines.flatMap(l=>(l.events||[]).filter(e=>typeof e.good==='number'||e.kind==='Cierre por acuerdo'||e.kind==='Cierre por descuento').map(e=>({e,l}))).sort((a,b)=>b.e.at.localeCompare(a.e.at));
+  const events=o.lines.flatMap(l=>(l.events||[]).filter(e=>typeof e.good==='number'||e.kind==='Cierre por acuerdo'||e.kind==='Cierre por descuento'||e.kind==='Cierre sin entrega').map(e=>({e,l}))).sort((a,b)=>b.e.at.localeCompare(a.e.at));
   const details=events.map(({e,l})=>'<li>'+time(e.at)+' · '+esc(l.name)+' · '+esc(e.kind)+(typeof e.good==='number'?' · Conforme '+qty(e.good)+' · Deteriorado '+qty(e.bad||0)+' · Faltante '+qty(e.missing||0):'')+(e.note?' · '+esc(e.note):'')+'</li>').join('');
   return '<section class="card">'+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
    (waitingForDelivery(o)?'<p class="notice">El área avisó que la entrega pendiente no llegó.</p>':'')+
    (details?'<details'+(waitingForDelivery(o)?' open':'')+'><summary>Detalle enviado por el área</summary><ul>'+details+'</ul></details>':'<p class="muted">El área aún debe enviar su recepción.</p>')+
    (o.finalReceipt?'<p class="total">Conformidad final registrada por '+esc(o.finalReceipt.by)+' · '+time(o.finalReceipt.at)+'</p>':
     readyToClose(o)?'<div class="actions" style="margin-top:12px">'+button('Dar conformidad final','final-receipt',o.id,true)+'</div>':
-    details?'<details><summary>Resolver faltantes con el proveedor</summary>'+o.lines.filter(balance).map(l=>'<form class="row" data-resolution="'+o.id+'" data-line="'+l.id+'"><strong>'+esc(l.name)+' · '+qty(balance(l))+' '+esc(l.unit)+' pendiente</strong><label>Cantidad que el proveedor no repondrá '+inputNum('Cantidad por cerrar',balance(l),'name="quantity" required')+'</label><label>Acuerdo con el proveedor<input name="note" required></label><button>Registrar acuerdo</button></form>').join('')+'</details>':'')+'</section>';
+    details?'<div class="actions" style="margin-top:12px">'+button('Dar por concluido','close-missing',o.id,true)+'</div><details><summary>Registrar un acuerdo con el proveedor</summary>'+o.lines.filter(balance).map(l=>'<form class="row" data-resolution="'+o.id+'" data-line="'+l.id+'"><strong>'+esc(l.name)+' · '+qty(balance(l))+' '+esc(l.unit)+' pendiente</strong><label>Cantidad que el proveedor no repondrá '+inputNum('Cantidad por cerrar',balance(l),'name="quantity" required')+'</label><label>Acuerdo con el proveedor<input name="note" required></label><button>Registrar acuerdo</button></form>').join('')+'</details>':'')+'</section>';
  }
  return '<h1>Recepciones</h1><section class="card"><label>Restaurante<select id="receiptStore"><option value="">Todos los restaurantes</option>'+options(stores,selected)+'</select></label></section>'+
  (sent.map(card).join('')||empty('Aún no hay recepciones enviadas por las áreas.'))+
@@ -462,6 +462,10 @@ document.addEventListener('click',e=>{
    await write('archive',{id});flash('Producto retirado del catálogo.');
   }
   if(['receive','receive-all','missing'].includes(action)&&!admin&&o?.area===role&&o.approvedAt)await registerReceipt(o,action);
+  if(action==='close-missing'&&admin&&o){
+   if(!confirm('¿Concluir este pedido? Lo que no llegó quedará registrado como faltante y se conservará la cantidad recibida.'))return;
+   await write('close-missing',{id});flash('Pedido concluido. Los faltantes quedaron registrados.');return;
+  }
   if(action==='final-receipt'&&admin&&o){
    await write('close',{id});flash('Conformidad final registrada.');
   }
