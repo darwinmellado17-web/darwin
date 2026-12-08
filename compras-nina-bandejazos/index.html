@@ -12,8 +12,27 @@
 <meta name="twitter:card" content="summary_large_image">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f6f3;color:#192c25;font:16px/1.5 system-ui,sans-serif}header{background:#142e25;color:#fff;padding:24px max(20px,calc((100% - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}header strong{letter-spacing:.07em}header button{background:#244638;color:#fff;border-color:#709486}header button:hover{border-color:#fff}header small{display:block;color:#cedfd4}main{max-width:1160px;margin:auto;padding:24px 20px 48px}nav,.row,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}nav{margin:16px 0 24px}h1{font-size:clamp(1.8rem,5vw,2.7rem);line-height:1.15;margin:0 0 12px}h2{margin:0 0 12px;font-size:1.28rem}p{margin:0 0 14px}.card{background:white;border:1px solid #dce5df;border-radius:16px;padding:20px;margin:0 0 14px}.muted{color:#52645b}.pill{background:#e1eee5;border-radius:100px;padding:4px 10px;font-size:.88rem}.warning{background:#fff0c9;color:#543b0b}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #cad8d0;border-radius:9px;padding:8px 14px;background:white;color:inherit}button:hover{border-color:#166347}button.primary,nav button.active{background:#176045;border-color:#176045;color:white}button:disabled{opacity:.55;cursor:default}input,select,textarea{border:1px solid #bdcdc4;border-radius:8px;padding:8px;background:white;color:inherit;max-width:100%}input[type=number]{width:95px}textarea{width:100%;min-height:110px}label{display:grid;gap:4px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:9px;border-bottom:1px solid #edf1ee;vertical-align:top}th{font-size:.88rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.grid .card{margin:0}.notice{margin-bottom:15px;padding:10px 14px;background:#e3efe7;border-radius:8px}.login{max-width:540px;margin:30px auto}.login label{margin-bottom:12px}.split{justify-content:space-between}.total{font-weight:750;color:#0e5037}details{margin:10px 0}summary{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #20895d;outline-offset:2px}
+
+body{background:#f7f4ee;color:#261b1c}
+header{background:#25151b;box-shadow:inset 0 -4px #d8ec49;flex-wrap:wrap;row-gap:12px}
+header button{background:#3b222b;border-color:#a67c85;color:#fff}
+.brand{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.brand strong{letter-spacing:.025em;font-size:.95rem;color:#fff7ed}
+.brand-logos{display:flex;align-items:center;gap:10px}
+.brand-logos img{display:block;width:111px;height:62px;object-fit:contain;border-radius:8px}
+.logo-nina{background:#000}
+.logo-bandejazos{background:#fff}
+button.primary,nav button.active{background:#8f243f;border-color:#8f243f;color:#fff}
+button:hover{border-color:#8f243f}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline-color:#8f243f}
+.card{border-color:#e5dcd2}
+.muted{color:#65545a}
+.total{color:#842038}
+.pill,.notice{background:#edf2c8;color:#344218}
+.warning{background:#fff0c9;color:#543b0b}
+@media(max-width:520px){header{padding-top:16px;padding-bottom:16px}.brand{gap:10px}.brand-logos img{width:92px;height:53px}#session{width:100%}#session button{padding-inline:11px}}
 </style></head><body>
-<header><div><strong>NINA / BANDEJAZOS</strong><small>Compras y recepción</small></div><div id="session"></div></header>
+<header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="200"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="299"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script>
 <script>
