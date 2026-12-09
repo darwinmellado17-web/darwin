@@ -170,14 +170,17 @@ function applyCatalogFilters(){
  const emptyMessage=app.querySelector('#catalog-empty');
  if(emptyMessage)emptyMessage.hidden=visible>0;
 }
-function catalog(){
+function groupedCatalog(){
  const sections=new Map(catalogSections.map(name=>[name,[]]));
  for(const p of data.products){
   const name=sectionFor(p);
   if(!sections.has(name))sections.set(name,[]);
   sections.get(name).push(p);
  }
- const entries=[...sections].filter(([,products])=>products.length);
+ return [...sections].filter(([,products])=>products.length);
+}
+function catalog(){
+ const entries=groupedCatalog();
  const links=entries.map(([name],i)=>'<a href="#catalog-section-'+i+'">'+esc(name)+'</a>').join('');
  const cards=entries.map(([name,products],i)=>{
   const rows=products.map(p=>{
@@ -378,9 +381,12 @@ function productFields(p={}){
  return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>Unidad<input required name="unit" maxlength="30" value="'+esc(p.unit)+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label><label>Precio S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(p.id?price(p):'')+'"></label></div>';
 }
 function prices(){
+ const entries=groupedCatalog();
+ const links=entries.map(([name],i)=>'<a href="#price-section-'+i+'">'+esc(name)+'</a>').join('');
  return '<h1>Productos y precios</h1><section class="card"><h2>Importar cotización</h2><p class="muted">Excel .xlsx o CSV con encabezados Producto, Unidad, Grupo, Categoría y Precio.</p><form id="import" class="row"><input type="file" name="file" aria-label="Cotización" accept=".xlsx,.csv" required><button class="primary">Importar</button></form></section>'+
  '<section class="card"><h2>Agregar producto</h2><form data-product="new">'+productFields()+'<button>Agregar producto</button></form></section>'+
- '<section class="card">'+table(['Producto','Grupo','Precio vigente','Administrar'],data.products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>';
+ (links?'<section class="card"><h2>Secciones del catálogo</h2><nav class="catalog-links" aria-label="Secciones de productos y precios">'+links+'</nav></section>':'<p class="card muted">El catálogo aún no tiene productos.</p>')+
+ entries.map(([name,products],i)=>'<section class="card catalog-section" id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
 }
 function access(){
  return '<h1>Accesos</h1><p>Asigna un correo a cada área. Guarda un correo en blanco para retirar el acceso anterior.</p><div class="grid">'+areas.map(a=>'<section class="card"><h2>'+a.id+'</h2><form class="row" data-member="'+a.id+'"><label>Correo de acceso<input name="email" type="email" value="'+esc(data.members[a.id])+'"></label><button>Guardar</button></form></section>').join('')+'</div>';
