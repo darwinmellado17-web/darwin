@@ -259,23 +259,90 @@ function rankTub(name){const n=['papa','moraya','camote','beterraga','tarwi'].fi
 function history(){
  const filter=filters.historyDate||'';
  const orders=data.orders.filter(o=>!filter||day(o.at)===filter).reverse();
- return '<div class="row split"><h1>Historial</h1>'+button('Exportar a Excel','export','',true)+'</div><section class="card"><label>Fecha de solicitud<input type="date" id="historyDate" value="'+esc(filter)+'"></label></section>'+
+ return '<div class="row split"><h1>Historial</h1>'+button('Exportar a Excel','export','',true)+(data.orders.length?button('Limpiar historial de pruebas','clear-test-orders'):'')+'</div><section class="card"><label>Fecha de solicitud<input type="date" id="historyDate" value="'+esc(filter)+'"></label></section>'+
  (orders.map(o=>'<section class="card">'+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
  (o.finalReceipt?'<p class="muted">Conformidad final · '+time(o.finalReceipt.at)+'</p>':'')+'</section>').join('')||empty('No hay pedidos para mostrar.'));
 }
-function dashboard(){
- const current=filters.dashMonth||day(new Date()).slice(0,7);
- const [y,m]=current.split('-').map(Number);
- const prev=new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,7);
- function metrics(store,month){
-  const orders=data.orders.filter(o=>o.store===store);
-  const relevant=orders.filter(o=>day(o.at).slice(0,7)===month);
-  return {count:relevant.length,requested:relevant.reduce((s,o)=>s+sum(o.lines,'requested'),0),approved:relevant.reduce((s,o)=>s+sum(o.lines,'approved'),0),final:orders.reduce((s,o)=>s+o.lines.filter(l=>l.spentAt?.slice(0,7)===month).reduce((n,l)=>n+l.gross-l.discount,0),0)};
+const periods={daily:'Diario',weekly:'Semanal',fortnight:'Quincenal',monthly:'Mensual'};
+function periodBounds(date,mode){
+ const d=new Date(date+'T00:00:00Z'), y=d.getUTCFullYear(), m=d.getUTCMonth(), n=d.getUTCDate();
+ let start,end;
+ if(mode==='monthly'){start=new Date(Date.UTC(y,m,1));end=new Date(Date.UTC(y,m+1,1));}
+ else if(mode==='fortnight'){
+  start=new Date(Date.UTC(y,m,n<=15?1:16));
+  end=n<=15?new Date(Date.UTC(y,m,16)):new Date(Date.UTC(y,m+1,1));
+ }else{
+  start=new Date(d);
+  if(mode==='weekly')start.setUTCDate(n-(d.getUTCDay()+6)%7);
+  end=new Date(start);end.setUTCDate(start.getUTCDate()+(mode==='weekly'?7:1));
  }
- return '<h1>Dashboard</h1><section class="card"><label>Mes<input type="month" id="dashMonth" value="'+esc(current)+'"></label></section><div class="grid">'+stores.map(store=>{
-  const a=metrics(store,current),b=metrics(store,prev),change=b.final?(100*(a.final-b.final)/b.final).toFixed(1)+' %':'Sin base de comparación';
-  return '<section class="card"><h2>'+store+'</h2><p class="muted">Gasto registrado · '+current+'</p><h2>'+pen(a.final)+'</h2><p>Mes anterior '+pen(b.final)+' · '+change+'</p><p>'+a.count+' solicitudes · '+pen(a.requested)+'</p><p>Compra aprobada '+pen(a.approved)+'</p></section>';
- }).join('')+'</div>';
+ return {start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10)};
+}
+function priorDay(date){
+ const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-1);
+ return d.toISOString().slice(0,10);
+}
+const periodLabel=p=>p.start.split('-').reverse().join('/')+' – '+priorDay(p.end).split('-').reverse().join('/');
+const percent=(value,base)=>base>0?(100*value/base).toFixed(1)+' %':'—';
+const change=(value,prev)=>prev>0?((value>prev?'+':'')+percent(value-prev,prev)):'—';
+function purchaseMetrics(orders,period){
+ const inside=date=>date&&date>=period.start&&date<period.end;
+ const current=orders.filter(o=>inside(day(o.at)));
+ const reviewed=current.filter(o=>o.approvedAt);
+ const requested=current.reduce((n,o)=>n+sum(o.lines,'requested'),0);
+ const approved=reviewed.reduce((n,o)=>n+sum(o.lines,'approved'),0);
+ const received=reviewed.reduce((n,o)=>n+sum(o.lines,'received'),0);
+ const reviewedValue=reviewed.reduce((n,o)=>n+sum(o.lines,'requested'),0);
+ const closed=reviewed.filter(o=>o.finalReceipt&&o.lines.some(l=>l.approved>0));
+ const closedWithShortages=closed.filter(o=>o.lines.some(l=>l.waived>0));
+ const final=orders.flatMap(o=>o.lines).filter(l=>inside(l.spentAt)).reduce((n,l)=>n+(l.gross||0)-(l.discount||0),0);
+ const ranked=new Map();
+ for(const o of current){
+  const seen=new Set();
+  for(const l of o.lines){
+   const key=norm(l.name)+'|'+norm(l.unit);
+   const item=ranked.get(key)||{name:l.name,unit:l.unit,count:0,quantity:0};
+   if(!seen.has(key))item.count++;
+   seen.add(key);item.quantity+=l.requested;ranked.set(key,item);
+  }
+ }
+ return {count:current.length,requested,approved,received,reviewedValue,closed:closed.length,shortages:closedWithShortages.length,final,ranked:[...ranked.values()]};
+}
+function dashboard(){
+ const mode=filters.dashPeriod||'monthly', anchor=filters.dashDate||day(new Date());
+ const selected=periodBounds(anchor,mode), previous=periodBounds(priorDay(selected.start),mode);
+ const timeline=[selected];
+ while(timeline.length<6)timeline.push(periodBounds(priorDay(timeline.at(-1).start),mode));
+ const byStore=Object.fromEntries(stores.map(store=>[store,data.orders.filter(o=>o.store===store&&!o.cancelledAt)]));
+ const values=Object.fromEntries(stores.map(store=>[store,purchaseMetrics(byStore[store],selected)]));
+ const before=Object.fromEntries(stores.map(store=>[store,purchaseMetrics(byStore[store],previous)]));
+ const comparisons=[
+  ['Pedidos solicitados',x=>x.count],
+  ['Valor solicitado',x=>pen(x.requested)],
+  ['Crecimiento del valor solicitado', (x,y)=>change(x.requested,y.requested)],
+  ['Crecimiento del número de pedidos',(x,y)=>change(x.count,y.count)],
+  ['Compra aprobada',x=>pen(x.approved)],
+  ['Gasto registrado',x=>pen(x.final)],
+  ['Valor medio por pedido',x=>x.count?pen(x.requested/x.count):'—'],
+  ['Valor aprobado / solicitado revisado',x=>percent(x.approved,x.reviewedValue)],
+  ['Valor recibido / aprobado',x=>percent(x.received,x.approved)],
+  ['Pedidos cerrados con faltantes',x=>x.closed?x.shortages+' de '+x.closed+' ('+percent(x.shortages,x.closed)+')':'—']
+ ];
+ function rotation(title,items,ascending){
+  const list=items.slice().sort((a,b)=>(ascending?a.count-b.count:b.count-a.count)||a.name.localeCompare(b.name,'es')).slice(0,5);
+  return '<h3>'+title+'</h3>'+(list.length?table(['Producto','Pedidos','Cantidad solicitada'],list.map(p=>[esc(p.name),p.count,qty(p.quantity)+' '+esc(p.unit)])):'<p class="muted">Sin pedidos en el periodo.</p>');
+ }
+ return '<h1>Dashboard de pedidos</h1><section class="card"><div class="row"><label>Frecuencia<select id="dashPeriod">'+
+ Object.entries(periods).map(([id,label])=>'<option value="'+id+'"'+(id===mode?' selected':'')+'>'+label+'</option>').join('')+
+ '</select></label><label>Fecha de referencia<input type="date" id="dashDate" value="'+esc(anchor)+'"></label></div></section>'+
+ '<section class="card"><h2>Comparativo por local</h2><p class="muted">'+periodLabel(selected)+' · Periodo anterior '+periodLabel(previous)+'</p>'+
+ table(['Indicador',...stores],comparisons.map(([label,format])=>[label,...stores.map(store=>format(values[store],before[store]))]))+
+ '<p class="muted">El crecimiento compara con el periodo anterior. El guion indica que no hay una base para calcular el porcentaje.</p></section>'+
+ '<section class="card"><h2>Evolución de lo solicitado</h2>'+table(['Periodo',...stores],timeline.slice().reverse().map(p=>[periodLabel(p),...stores.map(store=>{
+  const m=purchaseMetrics(byStore[store],p);return pen(m.requested)+' · '+m.count+' pedidos';
+ })]))+'</section>'+
+ '<h2>Rotación de productos</h2><p class="muted">Se ordena por el número de pedidos en los que aparece cada producto y presentación. La menor rotación considera los productos que sí se pidieron.</p><div class="grid">'+
+ stores.map(store=>'<section class="card"><h2>'+store+'</h2>'+rotation('Mayor rotación',values[store].ranked,false)+rotation('Menor rotación',values[store].ranked,true)+'</section>').join('')+'</div>';
 }
 function productFields(p={}){
  return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>Unidad<input required name="unit" maxlength="30" value="'+esc(p.unit)+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label><label>Precio S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(p.id?price(p):'')+'"></label></div>';
@@ -428,7 +495,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  if(e.target.id==='catalogGroup'){catalogGroup=e.target.value;applyCatalogFilters();}
- if(['supplyDate','historyDate','dashMonth','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
+ if(['supplyDate','historyDate','dashDate','dashPeriod','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
 });
 document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-action]');if(!b)return;
@@ -491,6 +558,14 @@ document.addEventListener('click',e=>{
    const field=document.querySelector('#message-'+id);
    try{await navigator.clipboard.writeText(field.value);b.textContent='Copiado';}
    catch{field.focus();field.select();b.textContent=document.execCommand('copy')?'Copiado':'Texto seleccionado. Pulsa ⌘C o Ctrl+C';}
+  }
+  if(action==='clear-test-orders'&&admin){
+   const confirmation=prompt('Se archivarán TODOS los pedidos visibles de ambos locales, incluidas sus recepciones y alertas. Usa esta opción solo durante pruebas. Escribe LIMPIAR para continuar.');
+   if(confirmation!=='LIMPIAR')return;
+   const result=await rpc('compras_clear_test_orders',{confirmation});
+   data=result.snapshot;approval={};receiptDraft={};
+   flash('Historial limpio. Pedidos archivados: '+result.archived+'.');
+   return;
   }
   if(action==='export'&&admin)exportData();
  });
