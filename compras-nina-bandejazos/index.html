@@ -139,6 +139,7 @@ function render(){
  const views={password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,history,dashboard,prices,access};
  app.innerHTML='<nav aria-label="Secciones">'+nav+'</nav>'+(notice?'<div class="notice" role="status">'+esc(notice)+'</div>':'')+views[tab]();
  if(tab==='new')applyCatalogFilters();
+ if(tab==='prices')filterPrices();
  if(focusedOrder){
   const marker=document.getElementById?.('order-'+focusedOrder);
   marker?.scrollIntoView({block:'center'});
@@ -380,13 +381,31 @@ function dashboard(){
 function productFields(p={}){
  return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>UND (unidad de medida)<input required name="unit" maxlength="30" placeholder="kg, und, pqt, caja" value="'+esc(p.unit)+'"></label><label>Cantidad por presentación<input type="number" required name="packQuantity" min="0.001" max="999999" step="0.001" value="'+esc(p.packQuantity??1)+'"></label><label>Precio por presentación S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(p.id?price(p):'')+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label></div>';
 }
+let priceSearch='';
+function filterPrices(){
+ const query=norm(priceSearch);
+ let shown=false;
+ for(const section of app.querySelectorAll('[data-price-section]')){
+  let matches=false;
+  for(const row of section.querySelectorAll('tbody tr')){
+   row.hidden=!norm(row.cells[0].textContent).includes(query);
+   matches||=!row.hidden;
+  }
+  section.hidden=!matches;
+  const link=app.querySelector('[href="#'+section.id+'"]');
+  if(link)link.hidden=!matches;
+  shown||=matches;
+ }
+ const empty=app.querySelector('#price-search-empty');
+ if(empty)empty.hidden=shown||!query;
+}
 function prices(){
  const entries=groupedCatalog();
  const links=entries.map(([name],i)=>'<a href="#price-section-'+i+'">'+esc(name)+'</a>').join('');
- return '<h1>Productos y precios</h1><section class="card"><h2>Importar cotización</h2><p class="muted">Excel .xlsx o CSV con encabezados Producto, Unidad, Grupo, Categoría y Precio.</p><form id="import" class="row"><input type="file" name="file" aria-label="Cotización" accept=".xlsx,.csv" required><button class="primary">Importar</button></form></section>'+
+ return '<h1>Productos y precios</h1><section class="card"><form id="priceSearchForm" class="row"><label>Buscar producto<input type="search" name="query" placeholder="Ej. fresa" value="'+esc(priceSearch)+'"></label><button class="primary">Buscar</button>'+button('Limpiar búsqueda','clear-price-search')+'</form><p class="muted" id="price-search-empty" role="status" hidden>No se encontraron productos.</p></section><section class="card"><h2>Importar cotización</h2><p class="muted">Excel .xlsx o CSV con encabezados Producto, Unidad, Grupo, Categoría y Precio.</p><form id="import" class="row"><input type="file" name="file" aria-label="Cotización" accept=".xlsx,.csv" required><button class="primary">Importar</button></form></section>'+
  '<section class="card"><h2>Agregar producto</h2><form data-product="new"><p class="muted">Ejemplo: para un paquete de 25 envases, indica pqt como unidad, 25 como cantidad y el precio del paquete completo.</p>'+productFields()+'<button>Agregar producto</button></form></section>'+
  (links?'<section class="card"><h2>Secciones del catálogo</h2><nav class="catalog-links" aria-label="Secciones de productos y precios">'+links+'</nav></section>':'<p class="card muted">El catálogo aún no tiene productos.</p>')+
- entries.map(([name,products],i)=>'<section class="card catalog-section" id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
+ entries.map(([name,products],i)=>'<section class="card catalog-section" data-price-section id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
 }
 function access(){
  return '<h1>Accesos</h1><p>Asigna un correo a cada área. Guarda un correo en blanco para retirar el acceso anterior.</p><div class="grid">'+areas.map(a=>'<section class="card"><h2>'+a.id+'</h2><form class="row" data-member="'+a.id+'"><label>Correo de acceso<input name="email" type="email" value="'+esc(data.members[a.id])+'"></label><button>Guardar</button></form></section>').join('')+'</div>';
@@ -603,12 +622,14 @@ document.addEventListener('click',e=>{
    flash('Historial limpio. Pedidos archivados: '+result.archived+'.');
    return;
   }
+  if(action==='clear-price-search'&&admin){priceSearch='';document.querySelector('#priceSearchForm input').value='';filterPrices();return;}
   if(action==='export'&&admin)exportData();
  });
 });
 document.addEventListener('submit',e=>{
  e.preventDefault();
  const form=e.target,values=new FormData(form);
+ if(form.id==='priceSearchForm'){priceSearch=values.get('query')||'';filterPrices();return;}
  request(async()=>{
   if(form.id==='login'){
    if(!db)throw Error('No se pudo cargar la conexión a Supabase.');
