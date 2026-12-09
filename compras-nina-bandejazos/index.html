@@ -77,7 +77,7 @@ async function refresh(){
  const snapshot=await rpc('compras_snapshot');
  if(role&&role!==snapshot.role){draft={};approval={};receiptDraft={};tab='';}
  data=snapshot;role=snapshot.role;
- if(!tab)tab=role==='Administrador'?'queue':'new';
+ if(!tab)tab=initialTab();
 }
 async function write(action,payload={}){
  data=await rpc('compras_write',{action,payload});
@@ -127,6 +127,9 @@ function alerts(){
  (items.map(a=>'<section class="card"><div class="row split"><h2>'+esc(a.title)+'</h2>'+(a.readAt?'':'<span class="pill warning">Nueva</span>')+'</div><p class="muted">'+esc(a.area)+' · '+time(a.at)+' · '+esc(a.orderId.slice(-6).toUpperCase())+'</p>'+button('Ver pedido','alert-open',a.id)+'</section>').join('')||empty('Aún no hay alertas para este acceso.'));
 }
 const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
+const reviewerRole='Revisión de recepciones';
+const initialTab=()=>role==='Administrador'?'queue':role===reviewerRole?'adminReceive':'new';
+const tabsForRole=()=>role==='Administrador'?tabMapAdmin:role===reviewerRole?[['adminReceive','Recepciones']]:tabMapArea;
 const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción']];
 function render(){
  document.body.dataset.brand=areas.find(a=>a.id===role)?.store.toLowerCase()||'general';
@@ -135,7 +138,7 @@ function render(){
   app.innerHTML='<section class="card login"><h1>Ingresar</h1><p class="muted">Usa el correo asignado a tu acceso.</p><form id="login"><label>Correo<input type="email" name="email" autocomplete="username" required></label><label>Contraseña<input type="password" name="password" autocomplete="current-password"></label><div class="actions"><button class="primary" name="mode" value="login">Ingresar</button><button name="mode" value="register">Crear cuenta</button><button name="mode" value="reset">Recuperar contraseña</button></div></form>'+(notice?'<p role="status">'+esc(notice)+'</p>':'')+'</section>';
   return;
  }
- const nav = (role==='Administrador'?tabMapAdmin:tabMapArea).map(([id,label])=>'<button data-action="tab" data-id="'+id+'"'+(id===tab?' class="active" aria-current="page"':'')+'>'+label+(id==='adminReceive'&&data.orders.some(readyToClose)?' ('+data.orders.filter(readyToClose).length+')':'')+'</button>').join('');
+ const nav = tabsForRole().map(([id,label])=>'<button data-action="tab" data-id="'+id+'"'+(id===tab?' class="active" aria-current="page"':'')+'>'+label+(id==='adminReceive'&&data.orders.some(readyToClose)?' ('+data.orders.filter(readyToClose).length+')':'')+'</button>').join('');
  const views={password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,history,dashboard,prices,access};
  app.innerHTML='<nav aria-label="Secciones">'+nav+'</nav>'+(notice?'<div class="notice" role="status">'+esc(notice)+'</div>':'')+views[tab]();
  if(tab==='new')applyCatalogFilters();
@@ -238,7 +241,7 @@ function adminReceive(){
    (waitingForDelivery(o)?'<p class="notice">El área avisó que la entrega pendiente no llegó.</p>':'')+
    (details?'<details'+(waitingForDelivery(o)?' open':'')+'><summary>Detalle enviado por el área</summary><ul>'+details+'</ul></details>':'<p class="muted">El área aún debe enviar su recepción.</p>')+
    (o.finalReceipt?'<p class="total">Conformidad final registrada por '+esc(o.finalReceipt.by)+' · '+time(o.finalReceipt.at)+'</p>':
-    readyToClose(o)?'<div class="actions" style="margin-top:12px">'+button('Dar conformidad final','final-receipt',o.id,true)+'</div>':
+    role===reviewerRole?'':readyToClose(o)?'<div class="actions" style="margin-top:12px">'+button('Dar conformidad final','final-receipt',o.id,true)+'</div>':
     details?'<div class="actions" style="margin-top:12px">'+button('Dar por concluido','close-missing',o.id,true)+'</div><details><summary>Registrar un acuerdo con el proveedor</summary>'+o.lines.filter(balance).map(l=>'<form class="row" data-resolution="'+o.id+'" data-line="'+l.id+'"><strong>'+esc(l.name)+' · '+qty(balance(l))+' '+esc(l.unit)+' pendiente</strong><label>Cantidad que el proveedor no repondrá '+inputNum('Cantidad por cerrar',balance(l),'name="quantity" required')+'</label><label>Acuerdo con el proveedor<input name="note" required></label><button>Registrar acuerdo</button></form>').join('')+'</details>':'')+'</section>';
  }
  return '<h1>Recepciones</h1><section class="card"><label>Restaurante<select id="receiptStore"><option value="">Todos los restaurantes</option>'+options(stores,selected)+'</select></label></section>'+
@@ -408,7 +411,7 @@ function prices(){
  entries.map(([name,products],i)=>'<section class="card catalog-section" data-price-section id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
 }
 function access(){
- return '<h1>Accesos</h1><p>Asigna un correo a cada área. Guarda un correo en blanco para retirar el acceso anterior.</p><div class="grid">'+areas.map(a=>'<section class="card"><h2>'+a.id+'</h2><form class="row" data-member="'+a.id+'"><label>Correo de acceso<input name="email" type="email" value="'+esc(data.members[a.id])+'"></label><button>Guardar</button></form></section>').join('')+'</div>';
+ return '<h1>Accesos</h1><p class="muted">La cuenta de revisión de recepciones tiene acceso independiente de las áreas.</p><p>Asigna un correo a cada área. Guarda un correo en blanco para retirar el acceso anterior.</p><div class="grid">'+areas.map(a=>'<section class="card"><h2>'+a.id+'</h2><form class="row" data-member="'+a.id+'"><label>Correo de acceso<input name="email" type="email" value="'+esc(data.members[a.id])+'"></label><button>Guardar</button></form></section>').join('')+'</div>';
 }
 function password(){
  return '<section class="card login"><h1>Cambiar contraseña</h1><form id="password"><label>Nueva contraseña<input name="password" type="password" required minlength="10" autocomplete="new-password"></label><button class="primary">Guardar contraseña</button></form></section>';
@@ -577,7 +580,7 @@ document.addEventListener('click',e=>{
    else next(matching.target);
    return;
   }
-  if(action==='tab'){if((admin?tabMapAdmin:tabMapArea).some(([t])=>t===id))next(id);return;}
+  if(action==='tab'){if(tabsForRole().some(([t])=>t===id))next(id);return;}
   if(action==='review'&&!admin){
    if(!chosen().length||chosen().some(p=>!Number.isFinite(Number(draft[p.id].quantity))||Number(draft[p.id].quantity)<=0))return flash('Marca productos e ingresa cantidades mayores que cero.');
    next('review');
@@ -651,7 +654,7 @@ document.addEventListener('submit',e=>{
   }
   if(form.id==='password'&&role){
    const {error}=await db.auth.updateUser({password:values.get('password')});if(error)throw error;
-   tab=role==='Administrador'?'queue':'new';flash('Contraseña actualizada.');return;
+   tab=initialTab();flash('Contraseña actualizada.');return;
   }
   if(role!=='Administrador')return;
   if(form.dataset.member){
