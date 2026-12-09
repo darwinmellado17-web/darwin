@@ -127,9 +127,10 @@ function alerts(){
  (items.map(a=>'<section class="card"><div class="row split"><h2>'+esc(a.title)+'</h2>'+(a.readAt?'':'<span class="pill warning">Nueva</span>')+'</div><p class="muted">'+esc(a.area)+' · '+time(a.at)+' · '+esc(a.orderId.slice(-6).toUpperCase())+'</p>'+button('Ver pedido','alert-open',a.id)+'</section>').join('')||empty('Aún no hay alertas para este acceso.'));
 }
 const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
-const reviewerRole='Revisión de recepciones';
-const initialTab=()=>role==='Administrador'?'queue':role===reviewerRole?'adminReceive':'new';
-const tabsForRole=()=>role==='Administrador'?tabMapAdmin:role===reviewerRole?[['adminReceive','Recepciones']]:tabMapArea;
+const reviewerRole='CONTROL';
+const isReviewer=()=>role===reviewerRole||role==='Revisión de recepciones';
+const initialTab=()=>role==='Administrador'?'queue':isReviewer()?'adminReceive':'new';
+const tabsForRole=()=>role==='Administrador'?tabMapAdmin:isReviewer()?[['adminReceive','Recepciones']]:tabMapArea;
 const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción']];
 function render(){
  document.body.dataset.brand=areas.find(a=>a.id===role)?.store.toLowerCase()||'general';
@@ -241,7 +242,7 @@ function adminReceive(){
    (waitingForDelivery(o)?'<p class="notice">El área avisó que la entrega pendiente no llegó.</p>':'')+
    (details?'<details'+(waitingForDelivery(o)?' open':'')+'><summary>Detalle enviado por el área</summary><ul>'+details+'</ul></details>':'<p class="muted">El área aún debe enviar su recepción.</p>')+
    (o.finalReceipt?'<p class="total">Conformidad final registrada por '+esc(o.finalReceipt.by)+' · '+time(o.finalReceipt.at)+'</p>':
-    role===reviewerRole?'':readyToClose(o)?'<div class="actions" style="margin-top:12px">'+button('Dar conformidad final','final-receipt',o.id,true)+'</div>':
+    isReviewer()?'':readyToClose(o)?'<div class="actions" style="margin-top:12px">'+button('Dar conformidad final','final-receipt',o.id,true)+'</div>':
     details?'<div class="actions" style="margin-top:12px">'+button('Dar por concluido','close-missing',o.id,true)+'</div><details><summary>Registrar un acuerdo con el proveedor</summary>'+o.lines.filter(balance).map(l=>'<form class="row" data-resolution="'+o.id+'" data-line="'+l.id+'"><strong>'+esc(l.name)+' · '+qty(balance(l))+' '+esc(l.unit)+' pendiente</strong><label>Cantidad que el proveedor no repondrá '+inputNum('Cantidad por cerrar',balance(l),'name="quantity" required')+'</label><label>Acuerdo con el proveedor<input name="note" required></label><button>Registrar acuerdo</button></form>').join('')+'</details>':'')+'</section>';
  }
  return '<h1>Recepciones</h1><section class="card"><label>Restaurante<select id="receiptStore"><option value="">Todos los restaurantes</option>'+options(stores,selected)+'</select></label></section>'+
@@ -411,7 +412,12 @@ function prices(){
  entries.map(([name,products],i)=>'<section class="card catalog-section" data-price-section id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
 }
 function access(){
- return '<h1>Accesos</h1><p class="muted">La cuenta de revisión de recepciones tiene acceso independiente de las áreas.</p><p>Asigna un correo a cada área. Guarda un correo en blanco para retirar el acceso anterior.</p><div class="grid">'+areas.map(a=>'<section class="card"><h2>'+a.id+'</h2><form class="row" data-member="'+a.id+'"><label>Correo de acceso<input name="email" type="email" value="'+esc(data.members[a.id])+'"></label><button>Guardar</button></form></section>').join('')+'</div>';
+ const accountCard=(id,email,description='')=>'<section class="card"><h2>'+esc(id)+'</h2>'+(description?'<p class="muted">'+description+'</p>':'')+
+ '<form class="row" data-member="'+esc(id)+'"><label>Correo de acceso<input name="email" type="email" required value="'+esc(email)+'"></label><button>Guardar</button>'+
+ (email?button('Eliminar acceso','remove-access',id):'')+'</form></section>';
+ return '<h1>Accesos</h1><p>Asigna un correo a cada acceso de la app.</p><div class="grid">'+
+ accountCard('CONTROL',data.controlEmail,'Puede revisar las recepciones de ambos locales. La conformidad final la da el administrador.')+
+ areas.map(a=>accountCard(a.id,data.members[a.id])).join('')+'</div>';
 }
 function password(){
  return '<section class="card login"><h1>Cambiar contraseña</h1><form id="password"><label>Nueva contraseña<input name="password" type="password" required minlength="10" autocomplete="new-password"></label><button class="primary">Guardar contraseña</button></form></section>';
@@ -626,6 +632,13 @@ document.addEventListener('click',e=>{
    return;
   }
   if(action==='clear-price-search'&&admin){priceSearch='';document.querySelector('#priceSearchForm input').value='';filterPrices();return;}
+  if(action==='remove-access'&&admin){
+   const email=id==='CONTROL'?data.controlEmail:data.members[id];
+   if(!email||!confirm('¿Eliminar el acceso de '+email+' a '+id+'? Sus registros se conservarán.'))return;
+   if(id==='CONTROL')data=await rpc('compras_set_control_access',{candidate:'',expected:email});
+   else await write('members',{area:id,email:''});
+   flash('Acceso eliminado.');return;
+  }
   if(action==='export'&&admin)exportData();
  });
 });
@@ -658,7 +671,11 @@ document.addEventListener('submit',e=>{
   }
   if(role!=='Administrador')return;
   if(form.dataset.member){
-   await write('members',{area:form.dataset.member,email:values.get('email')});flash('Acceso actualizado.');
+   const email=values.get('email').trim();
+   if(!email)return flash('Escribe un correo o usa Eliminar acceso.');
+   if(form.dataset.member==='CONTROL')data=await rpc('compras_set_control_access',{candidate:email,expected:data.controlEmail||''});
+   else await write('members',{area:form.dataset.member,email});
+   flash('Acceso actualizado.');
   }
   if(form.dataset.product){
    const product=Object.fromEntries(values);
