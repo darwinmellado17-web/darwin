@@ -46,7 +46,7 @@ body[data-brand="bandejazos"] button.primary,body[data-brand="bandejazos"] nav b
 body[data-brand="bandejazos"] .total{color:#394900}
 body[data-brand="bandejazos"] button:hover{border-color:#657517}
 body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
-</style></head><body>
+.catalog-links{margin:14px 0 0;gap:8px}.catalog-links a{color:inherit;background:#f5f0ea;border:1px solid #ded4c9;padding:7px 11px;border-radius:999px;text-decoration:none}.catalog-links a:hover{border-color:#8f243f}.catalog-section{scroll-margin-top:16px}.catalog-section h2{margin-bottom:8px}.catalog-section[hidden],.catalog-links a[hidden]{display:none}</style></head><body>
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script>
@@ -146,19 +146,49 @@ function render(){
  }
 }
 let catalogSearch='',catalogGroup='';
+const catalogSections=[...groups.flatMap(g=>g==='Abarrotes'?['Abarrotes','Plásticos','Limpieza','Lácteos','Licores y bebidas']: [g])];
+function sectionFor(p){
+ if(p.group!=='Abarrotes')return p.group;
+ const name=norm(p.name);
+ if(/^(bowls?\b|envases?\b|bolsa blanca con asa\b|bolsa con asa\b)/.test(name))return 'Plásticos';
+ return p.category||'Abarrotes';
+}
 function applyCatalogFilters(){
- for(const row of app.querySelectorAll('#catalog tbody tr')){
-  const group=row.querySelector('[data-group]').dataset.group;
-  row.hidden=Boolean(catalogGroup&&group!==catalogGroup)||!norm(row.cells[1].textContent).includes(norm(catalogSearch));
+ let visible=0;
+ for(const section of app.querySelectorAll('[data-catalog-section]')){
+  const matchesSection=!catalogGroup||section.dataset.catalogSection===catalogGroup;
+  let hasRows=false;
+  for(const row of section.querySelectorAll('tbody tr')){
+   row.hidden=!matchesSection||!norm(row.cells[1].textContent).includes(norm(catalogSearch));
+   hasRows||=!row.hidden;
+  }
+  section.hidden=!hasRows;
+  const link=app.querySelector('[href="#'+section.id+'"]');
+  if(link)link.hidden=!hasRows;
+  if(hasRows)visible++;
  }
+ const emptyMessage=app.querySelector('#catalog-empty');
+ if(emptyMessage)emptyMessage.hidden=visible>0;
 }
 function catalog(){
- const rows=data.products.map(p=>{
-  const d=draft[p.id]||{};
-  return ['<input type="checkbox" aria-label="Seleccionar '+esc(p.name)+'" data-draft="checked" data-id="'+p.id+'" '+(d.checked?'checked':'')+'>',esc(p.name)+'<br><small class="muted" data-group="'+esc(p.group)+'">'+esc(p.group)+'</small>',esc(p.unit),pen(price(p)),inputNum('Cantidad '+p.name,d.quantity,'data-draft="quantity" data-id="'+p.id+'"'),'<input aria-label="Comentario '+esc(p.name)+'" data-draft="comment" data-id="'+p.id+'" value="'+esc(d.comment)+'">'];
- });
- return '<div class="row split"><h1>Nuevo pedido</h1><span class="total" id="estimate">'+pen(estimate())+'</span></div><section class="card" id="catalog"><div class="row split"><h2>Catálogo</h2><div class="row"><label>Rubro<select id="catalogGroup"><option value="">Todos los rubros</option>'+options(groups,catalogGroup)+'</select></label><label>Buscar insumo<input type="search" placeholder="Ej. tomate" id="search" value="'+esc(catalogSearch)+'"></label></div></div>'+table(['Pedir','Insumo','Unidad','Precio','Cantidad','Comentario'],rows)+
- '<div class="actions" style="margin-top:14px">'+button('Revisar solicitud','review','',true)+'</div></section>';
+ const sections=new Map(catalogSections.map(name=>[name,[]]));
+ for(const p of data.products){
+  const name=sectionFor(p);
+  if(!sections.has(name))sections.set(name,[]);
+  sections.get(name).push(p);
+ }
+ const entries=[...sections].filter(([,products])=>products.length);
+ const links=entries.map(([name],i)=>'<a href="#catalog-section-'+i+'">'+esc(name)+'</a>').join('');
+ const cards=entries.map(([name,products],i)=>{
+  const rows=products.map(p=>{
+   const d=draft[p.id]||{};
+   return ['<input type="checkbox" aria-label="Seleccionar '+esc(p.name)+'" data-draft="checked" data-id="'+p.id+'" '+(d.checked?'checked':'')+'>',esc(p.name),esc(p.unit),pen(price(p)),inputNum('Cantidad '+p.name,d.quantity,'data-draft="quantity" data-id="'+p.id+'"'),'<input aria-label="Comentario '+esc(p.name)+'" data-draft="comment" data-id="'+p.id+'" value="'+esc(d.comment)+'">'];
+  });
+  return '<section class="card catalog-section" data-catalog-section="'+esc(name)+'" id="catalog-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Pedir','Insumo','Unidad','Precio','Cantidad','Comentario'],rows)+'</section>';
+ }).join('');
+ return '<div class="row split"><h1>Nuevo pedido</h1><span class="total" id="estimate">'+pen(estimate())+'</span>'+button('Revisar solicitud','review','',true)+'</div><section class="card" id="catalog"><div class="row split"><h2>Catálogo</h2><div class="row"><label>Sección<select id="catalogGroup"><option value="">Todas las secciones</option>'+options(entries.map(([name])=>name),catalogGroup)+'</select></label><label>Buscar insumo<input type="search" placeholder="Ej. tomate" id="search" value="'+esc(catalogSearch)+'"></label></div></div>'+
+ (links?'<nav class="catalog-links" aria-label="Secciones del catálogo">'+links+'</nav>':'')+'</section>'+cards+
+ '<p class="card" id="catalog-empty" hidden>No hay productos que coincidan.</p><div class="actions">'+button('Revisar solicitud','review','',true)+'</div>';
 }
 const chosen=()=>data.products.filter(p=>draft[p.id]?.checked);
 const estimate=()=>chosen().reduce((s,p)=>s+(Number(draft[p.id].quantity)||0)*price(p),0);
