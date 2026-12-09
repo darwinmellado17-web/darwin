@@ -211,12 +211,26 @@ function adminReceive(){
  (sent.map(card).join('')||empty('Aún no hay recepciones enviadas por las áreas.'))+
  (waiting.length?'<details><summary>Pedidos a la espera del área ('+waiting.length+')</summary>'+waiting.map(card).join('')+'</details>':'');
 }
+const meatSuppliers = new Map([
+ ['carne molida','Omar'], ['picana','Omar'], ['hueso manzana','Omar'],
+ ['chuleta de res','Omar'], ['bife ancho','Omar'],
+ ['solomillo de cerdo','Liseth Chanchos'], ['panceta de cerdo','Liseth Chanchos'],
+ ['lomo fino','Lomo fino']
+]);
+function supplierBlock(line,store){
+ if(line.group==='Verduras'||line.group==='Acuario')return line.group+' '+store;
+ if(line.group==='Carnes'){
+  const supplier=meatSuppliers.get(norm(line.name));
+  if(supplier)return 'Carnes – '+supplier;
+ }
+ return line.group;
+}
 function supply(){
  const today=day(new Date()), selected=filters.supplyDate||today;
  const blocks=new Map();
  for(const o of data.orders.filter(o=>o.approvedAt&&day(o.at)===selected)){
   for(const l of o.lines.filter(l=>l.approved>0)){
-   const id=l.group==='Verduras'||l.group==='Acuario'?l.group+' '+o.store:l.group;
+   const id=supplierBlock(l,o.store);
    if(!blocks.has(id)) blocks.set(id,new Map());
    const items=blocks.get(id);
    const unit=l.group==='Riko Pollo'&&/pecho|pechuga/i.test(l.name)&&/^jabas?$/i.test(l.unit)?'mallas':l.unit;
