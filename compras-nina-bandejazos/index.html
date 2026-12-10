@@ -126,12 +126,12 @@ function alerts(){
  return '<h1>Alertas</h1>'+(items.some(a=>!a.readAt)?'<div class="actions" style="margin-bottom:14px">'+button('Marcar todas como leídas','alerts-read')+'</div>':'')+
  (items.map(a=>'<section class="card"><div class="row split"><h2>'+esc(a.title)+'</h2>'+(a.readAt?'':'<span class="pill warning">Nueva</span>')+'</div><p class="muted">'+esc(a.area)+' · '+time(a.at)+' · '+esc(a.orderId.slice(-6).toUpperCase())+'</p>'+button('Ver pedido','alert-open',a.id)+'</section>').join('')||empty('Aún no hay alertas para este acceso.'));
 }
-const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
+const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['warehouse','Almacén'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
 const reviewerRole='CONTROL';
 const isReviewer=()=>role===reviewerRole||role==='Revisión de recepciones';
 const initialTab=()=>role==='Administrador'?'queue':isReviewer()?'adminReceive':'new';
 const tabsForRole=()=>role==='Administrador'?tabMapAdmin:isReviewer()?[['adminReceive','Recepciones']]:tabMapArea;
-const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción']];
+const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción'],['warehouse','Almacén']];
 function render(){
  document.body.dataset.brand=areas.find(a=>a.id===role)?.store.toLowerCase()||'general';
  session.innerHTML=role?'<div class="row"><span>'+esc(role)+'</span>'+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
@@ -140,7 +140,7 @@ function render(){
   return;
  }
  const nav = tabsForRole().map(([id,label])=>'<button data-action="tab" data-id="'+id+'"'+(id===tab?' class="active" aria-current="page"':'')+'>'+label+(id==='adminReceive'&&data.orders.some(readyToClose)?' ('+data.orders.filter(readyToClose).length+')':'')+'</button>').join('');
- const views={password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,history,dashboard,prices,access};
+ const views={password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,warehouse,history,dashboard,prices,access};
  app.innerHTML='<nav aria-label="Secciones">'+nav+'</nav>'+(notice?'<div class="notice" role="status">'+esc(notice)+'</div>':'')+views[tab]();
  if(tab==='new')applyCatalogFilters();
  if(tab==='prices')filterPrices();
@@ -184,15 +184,38 @@ function groupedCatalog(){
  }
  return [...sections].filter(([,products])=>products.length);
 }
+const stockOf=id=>data.stock?.[id]??0;
+const buyQuantity=line=>Math.max(0,Math.round(((line.approved||0)-(line.fromStock||0))*1000)/1000);
+let stockSearch='';
+function warehouse(){
+ const admin=role==='Administrador';
+ const items=data.products.filter(p=>norm(p.name).includes(norm(stockSearch)));
+ const catalog=table(['Producto','Sección','Stock compartido'],items.map(p=>[esc(p.name),esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit)]));
+ const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
+ const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto<select name="product" required><option value="">Selecciona un producto</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">El ingreso suma al stock. El conteo actualiza el saldo a la cantidad física ingresada.</p></section>':'';
+ const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
+  const lines=o.lines.filter(l=>buyQuantity(l)>0&&stockOf(l.id)>0&&!l.events?.length&&data.products.some(p=>p.id===l.id&&p.unit===l.unit));
+  if(!lines.length)return '';
+  return '<section class="card">'+summary(o)+table(['Producto','Pendiente de cubrir','Disponible','Entrega'],lines.map(l=>[esc(l.name),qty(buyQuantity(l))+' '+esc(l.unit),qty(stockOf(l.id))+' '+esc(l.unit),
+   '<form class="row" data-warehouse="issue" data-order="'+esc(o.id)+'" data-product="'+esc(l.id)+'"><label>Cantidad<input type="number" name="quantity" min="0.001" max="'+Math.min(stockOf(l.id),buyQuantity(l))+'" step="0.001" required></label><button>Confirmar entrega</button></form>']))+'</section>';
+ }).join('');
+ const moves=table(['Fecha','Producto','Movimiento','Motivo','Área'],(data.stockMovements||[]).map(m=>[time(m.at),esc(m.name),(m.delta>0?'+':'')+qty(m.delta)+' '+esc(m.unit),esc(m.reason),esc(m.area)||'—']));
+ return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form:'')+
+ '<section class="card"><h2>Stock disponible</h2><form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button></form>'+
+ (items.length?catalog:'<p>Sin productos para mostrar.</p>')+'</section>'+
+ (admin?'<h2>Entregas a pedidos aprobados</h2><p class="muted">Confirma solo lo que entregaste. El sistema descontará el stock y reducirá la cantidad para el proveedor. Hazlo antes de copiar el pedido.</p>'+
+ (deliveries||empty('No hay líneas aprobadas con stock disponible para entregar.'))+'<section class="card"><h2>Últimos 50 movimientos</h2>'+moves+'</section>':'');
+}
+
 function catalog(){
  const entries=groupedCatalog();
  const links=entries.map(([name],i)=>'<a href="#catalog-section-'+i+'">'+esc(name)+'</a>').join('');
  const cards=entries.map(([name,products],i)=>{
   const rows=products.map(p=>{
    const d=draft[p.id]||{};
-   return ['<input type="checkbox" aria-label="Seleccionar '+esc(p.name)+'" data-draft="checked" data-id="'+p.id+'" '+(d.checked?'checked':'')+'>',esc(p.name),esc(p.unit),pen(price(p)),inputNum('Cantidad '+p.name,d.quantity,'data-draft="quantity" data-id="'+p.id+'"'),'<input aria-label="Comentario '+esc(p.name)+'" data-draft="comment" data-id="'+p.id+'" value="'+esc(d.comment)+'">'];
+   return ['<input type="checkbox" aria-label="Seleccionar '+esc(p.name)+'" data-draft="checked" data-id="'+p.id+'" '+(d.checked?'checked':'')+'>',esc(p.name),esc(p.unit),qty(stockOf(p.id)),pen(price(p)),inputNum('Cantidad '+p.name,d.quantity,'data-draft="quantity" data-id="'+p.id+'"'),'<input aria-label="Comentario '+esc(p.name)+'" data-draft="comment" data-id="'+p.id+'" value="'+esc(d.comment)+'">'];
   });
-  return '<section class="card catalog-section" data-catalog-section="'+esc(name)+'" id="catalog-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Pedir','Insumo','Unidad','Precio','Cantidad','Comentario'],rows)+'</section>';
+  return '<section class="card catalog-section" data-catalog-section="'+esc(name)+'" id="catalog-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Pedir','Insumo','Unidad','Stock','Precio','Cantidad','Comentario'],rows)+'</section>';
  }).join('');
  return '<div class="row split"><h1>Nuevo pedido</h1><span class="total" id="estimate">'+pen(estimate())+'</span>'+button('Revisar solicitud','review','',true)+'</div><section class="card" id="catalog"><div class="row split"><h2>Catálogo</h2><div class="row"><label>Sección<select id="catalogGroup"><option value="">Todas las secciones</option>'+options(entries.map(([name])=>name),catalogGroup)+'</select></label><label>Buscar insumo<input type="search" placeholder="Ej. tomate" id="search" value="'+esc(catalogSearch)+'"></label></div></div>'+
  (links?'<nav class="catalog-links" aria-label="Secciones del catálogo">'+links+'</nav>':'')+'</section>'+cards+
@@ -267,12 +290,12 @@ function supply(){
  const today=day(new Date()), selected=filters.supplyDate||today;
  const blocks=new Map();
  for(const o of data.orders.filter(o=>o.approvedAt&&day(o.at)===selected)){
-  for(const l of o.lines.filter(l=>l.approved>0)){
+  for(const l of o.lines.filter(l=>buyQuantity(l)>0)){
    const id=supplierBlock(l,o.store);
    if(!blocks.has(id)) blocks.set(id,new Map());
    const items=blocks.get(id);
    const unit=l.group==='Riko Pollo'&&/pecho|pechuga/i.test(l.name)&&/^jabas?$/i.test(l.unit)?'mallas':l.unit;
-   const quantity=l.approved*(unit!==l.unit?4:1);
+   const quantity=buyQuantity(l)*(unit!==l.unit?4:1);
    const product=unit!==l.unit?'Pecho':l.name;
    const k=[product.toLowerCase(),unit,l.category].join('|');
    const item=items.get(k)||{...l,name:product,unit,total:0};item.total+=quantity;items.set(k,item);
@@ -645,6 +668,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('submit',e=>{
  e.preventDefault();
  const form=e.target,values=new FormData(form);
+ if(form.id==='stockSearchForm'){stockSearch=values.get('query')||'';render();return;}
  if(form.id==='priceSearchForm'){priceSearch=values.get('query')||'';filterPrices();return;}
  request(async()=>{
   if(form.id==='login'){
@@ -670,6 +694,15 @@ document.addEventListener('submit',e=>{
    tab=initialTab();flash('Contraseña actualizada.');return;
   }
   if(role!=='Administrador')return;
+  if(form.dataset.warehouse){
+   const issue=form.dataset.warehouse==='issue';
+   if(issue&&!confirm('¿Confirmar la entrega y descontar esta cantidad del almacén?'))return;
+   data=await rpc('compras_warehouse_write',{action:issue?'issue':values.get('movement'),payload:{
+    product:issue?form.dataset.product:values.get('product'),
+    order:issue?form.dataset.order:null,quantity:Number(values.get('quantity')),reason:values.get('reason'),request:crypto.randomUUID()
+   }});
+   flash(issue?'Entrega registrada. Stock y lista del proveedor actualizados.':'Movimiento registrado.');return;
+  }
   if(form.dataset.member){
    const email=values.get('email').trim();
    if(!email)return flash('Escribe un correo o usa Eliminar acceso.');
