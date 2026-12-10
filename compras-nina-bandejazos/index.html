@@ -278,7 +278,18 @@ const meatSuppliers = new Map([
  ['solomillo de cerdo','Liseth Chanchos'], ['panceta de cerdo','Liseth Chanchos'],
  ['lomo fino','Lomo fino']
 ]);
+const lettuceName=name=>{
+ const label=String(name??'').trim().replace(/\s+/g,' ');
+ const normalized=norm(label);
+ if(!/^lechugas?\b/.test(normalized))return '';
+ if(/^lechugas? verdes?$/.test(normalized))return 'Lechuga verde';
+ if(/^lechugas? moradas?$/.test(normalized))return 'Lechuga morada';
+ return label.replace(/^lechugas?\b/i,'Lechuga');
+};
+const lettuceDestination=date=>new Date(date+'T00:00:00Z').getUTCDay()===0?'Market':'Proveedor habitual';
+const supplierOrder=groups.flatMap(g=>g==='Frutas'?[g,'Lechugas']:[g]);
 function supplierBlock(line,store){
+ if(lettuceName(line.name))return 'Lechugas';
  if(line.group==='Verduras'||line.group==='Acuario')return line.group+' '+store;
  if(line.group==='Carnes'){
   const supplier=meatSuppliers.get(norm(line.name));
@@ -288,6 +299,7 @@ function supplierBlock(line,store){
 }
 function supply(){
  const today=day(new Date()), selected=filters.supplyDate||today;
+ const purchaseDate=filters.supplyPurchaseDate||today;
  const blocks=new Map();
  for(const o of data.orders.filter(o=>o.approvedAt&&day(o.at)===selected)){
   for(const l of o.lines.filter(l=>buyQuantity(l)>0)){
@@ -296,15 +308,15 @@ function supply(){
    const items=blocks.get(id);
    const unit=l.group==='Riko Pollo'&&/pecho|pechuga/i.test(l.name)&&/^jabas?$/i.test(l.unit)?'mallas':l.unit;
    const quantity=buyQuantity(l)*(unit!==l.unit?4:1);
-   const product=unit!==l.unit?'Pecho':l.name;
-   const k=[product.toLowerCase(),unit,l.category].join('|');
+   const product=id==='Lechugas'?lettuceName(l.name):unit!==l.unit?'Pecho':l.name;
+   const k=[product.toLowerCase(),unit,id==='Lechugas'?'':l.category].join('|');
    const item=items.get(k)||{...l,name:product,unit,total:0};item.total+=quantity;items.set(k,item);
   }
  }
- const entries=Array.from(blocks).sort(([a],[b])=>groups.findIndex(g=>a.startsWith(g))-groups.findIndex(g=>b.startsWith(g)));
+ const entries=Array.from(blocks).sort(([a],[b])=>supplierOrder.findIndex(g=>a.startsWith(g))-supplierOrder.findIndex(g=>b.startsWith(g)));
  const special=blocks.get('Pedido especial');
  if(special&&!blocks.has('Frutas')) entries.splice(Math.max(0,entries.findIndex(([id])=>id==='Pedido especial')),0,['Frutas',new Map()]);
- return '<h1>Pedidos para WhatsApp</h1><p class="muted">Selecciona la fecha de la solicitud. Copia el texto del bloque correspondiente y pégalo en el chat del proveedor.</p><section class="card"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label></section>'+
+ return '<h1>Pedidos para WhatsApp</h1><p class="muted">La fecha de solicitud filtra los pedidos. La fecha de compra define a quién pedir las lechugas. Copia el texto del bloque y pégalo en el chat del proveedor.</p><section class="card row"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label><label>Fecha de compra<input id="supplyPurchaseDate" type="date" value="'+esc(purchaseDate)+'"></label></section>'+
  (entries.filter(([id])=>id!=='Pedido especial').map(([id,items],i)=>{
   const sort=(a,b)=>id.startsWith('Verduras')?['kg','und','atd'].indexOf(a.unit)-['kg','und','atd'].indexOf(b.unit):id==='Tubérculos'?rankTub(a.name)-rankTub(b.name):0;
   const format=(items)=>Array.from(items.values()).sort(sort).map(l=>'- '+qty(l.total)+(l.unit==='@'?'@':' '+l.unit)+' '+l.name).join('\n');
@@ -313,7 +325,8 @@ function supply(){
    return list.size?'\n*'+c.toUpperCase()+'*\n'+format(list):'';
   }).filter(Boolean).join('\n'):'\n'+format(items);
   const msg='*PEDIDO '+id.toUpperCase()+'*'+lines+(id==='Frutas'&&special?'\n\n*PEDIDO ESPECIAL*\n'+format(special):'');
-  return '<section class="card"><div class="row split"><h2>'+esc(id)+'</h2><div class="actions">'+button('Descargar texto','download-message',String(i))+button('Copiar para WhatsApp','copy',String(i),true)+'</div></div><textarea readonly aria-label="Pedido '+esc(id)+'" id="message-'+i+'">'+esc(msg)+'</textarea></section>';
+  const title=id==='Lechugas'?id+' · '+lettuceDestination(purchaseDate):id;
+  return '<section class="card"><div class="row split"><h2>'+esc(title)+'</h2><div class="actions">'+button('Descargar texto','download-message',String(i))+button('Copiar para WhatsApp','copy',String(i),true)+'</div></div><textarea readonly aria-label="Pedido '+esc(id)+'" id="message-'+i+'">'+esc(msg)+'</textarea></section>';
  }).join('')||empty('Todavía no hay pedidos aprobados para esta fecha. Aprueba una solicitud en Pedidos o selecciona otra fecha.'));
 }
 function rankTub(name){const n=['papa','moraya','camote','beterraga','tarwi'].findIndex(prefix=>name.toLowerCase().startsWith(prefix));return n<0?5:n;}
@@ -582,7 +595,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  if(e.target.id==='catalogGroup'){catalogGroup=e.target.value;applyCatalogFilters();}
- if(['supplyDate','historyDate','dashDate','dashPeriod','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
+ if(['supplyDate','supplyPurchaseDate','historyDate','dashDate','dashPeriod','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
 });
 document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-action]');if(!b)return;
