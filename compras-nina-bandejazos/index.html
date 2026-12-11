@@ -192,10 +192,11 @@ const buyQuantity=line=>Math.max(0,Math.round(((line.approved||0)-(line.fromStoc
 let stockSearch='';
 function warehouse(){
  const admin=role==='Administrador';
- const items=data.products.filter(p=>norm(p.name).includes(norm(stockSearch)));
+ const registered=data.products.filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
+ const items=registered.filter(p=>norm(p.name).includes(norm(stockSearch)));
  const catalog=table(['Producto','Sección','Stock compartido'],items.map(p=>[esc(p.name),esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit)]));
  const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
- const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto<select name="product" required><option value="">Selecciona un producto</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">El ingreso suma al stock. El conteo actualiza el saldo a la cantidad física ingresada.</p></section>':'';
+ const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto del catálogo<select name="product" required><option value="">Selecciona el insumo que vas a registrar</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">Usa este formulario solo para insumos que controlas en almacén. El ingreso suma al saldo; el conteo registra la cantidad física.</p></section>':'';
  const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
   const lines=o.lines.filter(l=>buyQuantity(l)>0&&stockOf(l.id)>0&&!l.events?.length&&data.products.some(p=>p.id===l.id&&p.unit===l.unit));
   if(!lines.length)return '';
@@ -204,8 +205,8 @@ function warehouse(){
  }).join('');
  const moves=table(['Fecha','Producto','Movimiento','Motivo','Área'],(data.stockMovements||[]).map(m=>[time(m.at),esc(m.name),(m.delta>0?'+':'')+qty(m.delta)+' '+esc(m.unit),esc(m.reason),esc(m.area)||'—']));
  return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form:'')+
- '<section class="card"><h2>Stock disponible</h2><form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button></form>'+
- (items.length?catalog:'<p>Sin productos para mostrar.</p>')+'</section>'+
+ '<section class="card"><h2>Stock registrado</h2><form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button></form>'+
+ (items.length?catalog:registered.length?'<p>No hay productos registrados que coincidan con la búsqueda.</p>':'<p>Aún no hay stock registrado. Los productos del catálogo no aparecen aquí hasta registrar su saldo.</p>')+'</section>'+
  (admin?'<h2>Entregas a pedidos aprobados</h2><p class="muted">Confirma solo lo que entregaste. El sistema descontará el stock y reducirá la cantidad para el proveedor. Hazlo antes de copiar el pedido.</p>'+
  (deliveries||empty('No hay líneas aprobadas con stock disponible para entregar.'))+'<section class="card"><h2>Últimos 50 movimientos</h2>'+moves+'</section>':'');
 }
