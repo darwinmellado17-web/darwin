@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Pedidos | NINA y BANDEJAZOS",
+  "short_name": "Pedidos",
+  "description": "Pedidos, recepciones y almacén de NINA y BANDEJAZOS.",
+  "lang": "es-PE",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f7f4ee",
+  "theme_color": "#25151b",
+  "icons": [
+    { "src": "icons/toro-chicho-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/toro-chicho-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/toro-chicho-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
