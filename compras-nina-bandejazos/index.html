@@ -246,11 +246,16 @@ function queue(){
   return [esc(l.name),qty(l.requested)+' '+esc(l.unit),esc(l.comment)||'—',inputNum('Aprobado '+l.name,a.amount??l.requested,'data-order="'+o.id+'" data-line="'+l.id+'" data-approve="amount"'),'<input type="checkbox" aria-label="No comprar '+esc(l.name)+'" data-approve="skip" data-order="'+o.id+'" data-line="'+l.id+'" '+(a.skip?'checked':'')+'>'];
  }))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+'</p>'+button('Aprobar pedido','approve',o.id,true)+button('Cancelar solicitud','cancel',o.id)+'</section>').join('')||empty('No hay solicitudes pendientes.'));
 }
+function missingReceiptText(pending,d,unit){
+ if((d.good??'')===''&&(d.bad??'')==='')return '—';
+ const good=Number(d.good||0),bad=Number(d.bad||0),missing=Math.round((pending-good-bad)*1000)/1000;
+ return !Number.isFinite(missing)||good<0||bad<0||missing<0?'Revisa cantidades':qty(missing)+' '+unit;
+}
 function receive(){
  const orders=ordersForArea().filter(o=>o.approvedAt&&o.lines.some(balance)).reverse();
- return '<h1>Recepción</h1>'+(orders.map(o=>'<section class="card">'+summary(o)+(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Pendiente','En buen estado','Deteriorado','Comentario'],o.lines.filter(balance).map(l=>{
+ return '<h1>Recepción</h1>'+(orders.length?'<p class="muted">Anota cuánto llegó conforme y cuánto llegó malogrado. Lo que no llegó se calcula solo. Si no llegó nada de un insumo, pon 0 en Llegó conforme.</p>':'')+(orders.map(o=>'<section class="card">'+summary(o)+(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Por recibir','Llegó conforme','Llegó malogrado','No llegó','Comentario'],o.lines.filter(balance).map(l=>{
   const d=receiptDraft[o.id]?.[l.id]||{};
-  return [esc(l.name),qty(balance(l))+' '+esc(l.unit),...['good','bad'].map(field=>inputNum(field==='good'?'Cantidad conforme':'Cantidad deteriorada',d[field],'data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="'+field+'"')),'<input aria-label="Comentario de recepción" data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="comment" value="'+esc(d.comment)+'">'];
+  return [esc(l.name),qty(balance(l))+' '+esc(l.unit),...['good','bad'].map(field=>inputNum(field==='good'?'Cantidad conforme':'Cantidad que llegó malograda',d[field],'data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="'+field+'"')),'<span data-receipt-missing data-pending="'+balance(l)+'" data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(missingReceiptText(balance(l),d,l.unit))+'</span>','<input aria-label="Comentario de recepción" data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="comment" value="'+esc(d.comment)+'">'];
  }))+'<div class="actions" style="margin-top:12px">'+button('Enviar recepción al administrador','receive',o.id,true)+button(waitingForDelivery(o)?'Llegó todo lo pendiente':'Llegó todo conforme','receive-all',o.id)+
  (waitingForDelivery(o)?'':button(o.lines.some(l=>l.received>0)?'No llegó lo pendiente':'No llegó el pedido','missing',o.id))+'</div></section>').join('')||empty('No hay pedidos pendientes de recepción.'));
 }
@@ -576,7 +581,7 @@ async function registerReceipt(o,action){
   if((entry.good??'')===''&&(entry.bad??'')==='')continue;
   items[id]={good:Number(entry.good||0),bad:Number(entry.bad||0),comment:entry.comment||''};
  }
- if(mode==='partial'&&!Object.keys(items).length)return flash('Indica la cantidad conforme o deteriorada de al menos un producto.');
+ if(mode==='partial'&&!Object.keys(items).length)return flash('Indica cuánto llegó conforme o malogrado en al menos un insumo.');
  await write('receive',{id:o.id,mode,items});
  delete receiptDraft[o.id];
  flash(mode==='missing'?'Aviso enviado. El pedido quedó en espera de entrega.':'Recepción enviada al administrador.');
@@ -585,7 +590,12 @@ document.addEventListener('input',e=>{
  const t=e.target,{draft:field,id,approve,receipt,order,line}=t.dataset;
  if(field){(draft[id]??={})[field]=field==='checked'?t.checked:t.value;document.querySelector('#estimate').textContent=pen(estimate());}
  if(approve){((approval[order]??={})[line]??={})[approve]=approve==='skip'?t.checked:t.value;}
- if(receipt){((receiptDraft[order]??={})[line]??={})[receipt]=t.value;}
+ if(receipt){
+  const d=((receiptDraft[order]??={})[line]??={});
+  d[receipt]=t.value;
+  const out=t.closest('tr')?.querySelector('[data-receipt-missing]');
+  if(out&&receipt!=='comment')out.textContent=missingReceiptText(Number(out.dataset.pending),d,out.dataset.unit);
+ }
  if(t.id==='search'){catalogSearch=t.value;applyCatalogFilters();}
 });
 document.addEventListener('change',e=>{
