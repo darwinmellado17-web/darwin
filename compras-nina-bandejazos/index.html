@@ -204,7 +204,10 @@ function warehouse(){
    '<form class="row" data-warehouse="issue" data-order="'+esc(o.id)+'" data-product="'+esc(l.id)+'"><label>Cantidad<input type="number" name="quantity" min="0.001" max="'+Math.min(stockOf(l.id),buyQuantity(l))+'" step="0.001" required></label><button>Confirmar entrega</button></form>']))+'</section>';
  }).join('');
  const moves=table(['Fecha','Producto','Movimiento','Motivo','Área'],(data.stockMovements||[]).map(m=>[time(m.at),esc(m.name),(m.delta>0?'+':'')+qty(m.delta)+' '+esc(m.unit),esc(m.reason),esc(m.area)||'—']));
- return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form:'')+
+ const opening=admin?(data.openingWarehouse||[]):[];
+ const openingCard=opening.length?'<section class="card"><h2>Conteo inicial: por contar</h2><p class="muted">El cero es provisional. Esta lista no representa el stock real ni genera alertas.</p>'+
+ table(['Producto','Cantidad provisional','Estado'],opening.map(p=>[esc(p.name),'0','Por contar']))+'</section>':'';
+ return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form:'')+openingCard+
  '<section class="card"><h2>Stock registrado</h2><form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button></form>'+
  (items.length?catalog:registered.length?'<p>No hay productos registrados que coincidan con la búsqueda.</p>':'<p>Aún no hay stock registrado. Los productos del catálogo no aparecen aquí hasta registrar su saldo.</p>')+'</section>'+
  (admin?'<h2>Entregas a pedidos aprobados</h2><p class="muted">Confirma solo lo que entregaste. El sistema descontará el stock y reducirá la cantidad para el proveedor. Hazlo antes de copiar el pedido.</p>'+
