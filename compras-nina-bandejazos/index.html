@@ -95,7 +95,7 @@ const pen = value => new Intl.NumberFormat('es-PE',{style:'currency',currency:'P
 const qty = value => new Intl.NumberFormat('es-PE',{maximumFractionDigits:3,useGrouping:false}).format(value);
 const day = date => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(date));
 const time = date => new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'}).format(new Date(date));
-const price = p => p.prices.at(-1).price;
+const price = p => p.prices.at(-1)?.price;
 const sum = (lines,quantity,unit='price') => lines.reduce((n,line)=>n+(line[quantity]||0)*(line[unit]||0),0);
 const ordersForArea = () => data.orders.filter(o=>o.area===role);
 const balance = (line) => Math.max(0,Math.round(((line.approved||0)-(line.received||0)-(line.waived||0))*1000)/1000);
@@ -178,9 +178,9 @@ function applyCatalogFilters(){
  const emptyMessage=app.querySelector('#catalog-empty');
  if(emptyMessage)emptyMessage.hidden=visible>0;
 }
-function groupedCatalog(){
+function groupedCatalog(products=data.products){
  const sections=new Map(catalogSections.map(name=>[name,[]]));
- for(const p of data.products){
+ for(const p of products){
   const name=sectionFor(p);
   if(!sections.has(name))sections.set(name,[]);
   sections.get(name).push(p);
@@ -408,8 +408,8 @@ function dashboard(){
  '<h2>Rotación de productos</h2><p class="muted">Se ordena por el número de pedidos en los que aparece cada producto y presentación. La menor rotación considera los productos que sí se pidieron.</p><div class="grid">'+
  stores.map(store=>'<section class="card"><h2>'+store+'</h2>'+rotation('Mayor rotación',values[store].ranked,false)+rotation('Menor rotación',values[store].ranked,true)+'</section>').join('')+'</div>';
 }
-function productFields(p={}){
- return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>UND (unidad de medida)<input required name="unit" maxlength="30" placeholder="kg, und, pqt, caja" value="'+esc(p.unit)+'"></label><label>Cantidad por presentación<input type="number" required name="packQuantity" min="0.001" max="999999" step="0.001" value="'+esc(p.packQuantity??1)+'"></label><label>Precio por presentación S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(p.id?price(p):'')+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label></div>';
+function productFields(p={prices:[]}){
+ return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>UND (unidad de medida)<input required name="unit" maxlength="30" placeholder="kg, und, pqt, caja" value="'+esc(p.unit)+'"></label><label>Cantidad por presentación<input type="number" required name="packQuantity" min="0.001" max="999999" step="0.001" value="'+esc(p.packQuantity??1)+'"></label><label>Precio por presentación S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(price(p))+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label></div>';
 }
 let priceSearch='';
 function filterPrices(){
@@ -430,12 +430,13 @@ function filterPrices(){
  if(empty)empty.hidden=shown||!query;
 }
 function prices(){
- const entries=groupedCatalog();
+ const pending=data.pendingProducts||[];
+ const entries=groupedCatalog([...data.products,...pending].sort((a,b)=>a.name.localeCompare(b.name,'es')));
  const links=entries.map(([name],i)=>'<a href="#price-section-'+i+'">'+esc(name)+'</a>').join('');
- return '<h1>Productos y precios</h1><section class="card"><form id="priceSearchForm" class="row"><label>Buscar producto<input type="search" name="query" placeholder="Ej. fresa" value="'+esc(priceSearch)+'"></label><button class="primary">Buscar</button>'+button('Limpiar búsqueda','clear-price-search')+'</form><p class="muted" id="price-search-empty" role="status" hidden>No se encontraron productos.</p></section><section class="card"><h2>Importar cotización</h2><p class="muted">Excel .xlsx o CSV con encabezados Producto, Unidad, Grupo, Categoría y Precio.</p><form id="import" class="row"><input type="file" name="file" aria-label="Cotización" accept=".xlsx,.csv" required><button class="primary">Importar</button></form></section>'+
+ return '<h1>Productos y precios</h1>'+ (pending.length?'<p class="muted">'+pending.length+' sin precio. No aparecen en nuevos pedidos hasta registrar su precio.</p>':'') +'<section class="card"><form id="priceSearchForm" class="row"><label>Buscar producto<input type="search" name="query" placeholder="Ej. fresa" value="'+esc(priceSearch)+'"></label><button class="primary">Buscar</button>'+button('Limpiar búsqueda','clear-price-search')+'</form><p class="muted" id="price-search-empty" role="status" hidden>No se encontraron productos.</p></section><section class="card"><h2>Importar cotización</h2><p class="muted">Excel .xlsx o CSV con encabezados Producto, Unidad, Grupo, Categoría y Precio.</p><form id="import" class="row"><input type="file" name="file" aria-label="Cotización" accept=".xlsx,.csv" required><button class="primary">Importar</button></form></section>'+
  '<section class="card"><h2>Agregar producto</h2><form data-product="new"><p class="muted">Ejemplo: para un paquete de 25 envases, indica pqt como unidad, 25 como cantidad y el precio del paquete completo.</p>'+productFields()+'<button>Agregar producto</button></form></section>'+
  (links?'<section class="card"><h2>Secciones del catálogo</h2><nav class="catalog-links" aria-label="Secciones de productos y precios">'+links+'</nav></section>':'<p class="card muted">El catálogo aún no tiene productos.</p>')+
- entries.map(([name,products],i)=>'<section class="card catalog-section" data-price-section id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
+ entries.map(([name,products],i)=>'<section class="card catalog-section" data-price-section id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),price(p)==null?'Pendiente de precio':pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
 }
 function access(){
  const accountCard=(id,email,description='')=>'<section class="card"><h2>'+esc(id)+'</h2>'+(description?'<p class="muted">'+description+'</p>':'')+
