@@ -52,6 +52,7 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 .catalog-links{margin:14px 0 0;gap:8px}.catalog-links a{color:inherit;background:#f5f0ea;border:1px solid #ded4c9;padding:7px 11px;border-radius:999px;text-decoration:none}.catalog-links a:hover{border-color:#8f243f}.catalog-section{scroll-margin-top:16px}.catalog-section h2{margin-bottom:8px}.catalog-section[hidden],.catalog-links a[hidden]{display:none}</style></head><body>
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
+<script src="./pedidos-push.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script>
 <script>
 'use strict';
@@ -81,11 +82,13 @@ async function refresh(){
  if(role&&role!==snapshot.role){draft={};approval={};receiptDraft={};tab='';}
  data=snapshot;role=snapshot.role;
  if(!tab)tab=initialTab();
+ if(openPushAlerts&&role){tab='alerts';openPushAlerts=false;history.replaceState(null,'',location.pathname);}
 }
 async function write(action,payload={}){
  data=await rpc('compras_write',{action,payload});
 }
 const filters={};
+let openPushAlerts=new URLSearchParams(location.search).get('abrir')==='alertas';
 let focusedOrder='';
 const app=document.querySelector('#app');
 const session=document.querySelector('#session');
@@ -137,7 +140,7 @@ const tabsForRole=()=>role==='Administrador'?tabMapAdmin:isReviewer()?[['adminRe
 const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción'],['warehouse','Almacén']];
 function render(){
  document.body.dataset.brand=areas.find(a=>a.id===role)?.store.toLowerCase()||'general';
- session.innerHTML=role?'<div class="row"><span>'+esc(role)+'</span>'+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
+ session.innerHTML=role?'<div class="row"><span>'+esc(role)+'</span>'+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+(role!=='CONTROL'&&window.pedidosPush?.supported()?button('Notificaciones','push-toggle'):'')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
  if(!role){
   app.innerHTML='<section class="card login"><h1>Ingresar</h1><p class="muted">Usa el correo asignado a tu acceso.</p><form id="login"><label>Correo<input type="email" name="email" autocomplete="username" required></label><label>Contraseña<input type="password" name="password" autocomplete="current-password"></label><div class="actions"><button class="primary" name="mode" value="login">Ingresar</button><button name="mode" value="register">Crear cuenta</button><button name="mode" value="reset">Recuperar contraseña</button></div></form>'+(notice?'<p role="status">'+esc(notice)+'</p>':'')+'</section>';
   return;
@@ -622,12 +625,14 @@ document.addEventListener('click',e=>{
  const {action,id}=b.dataset;
  request(async()=>{
   if(action==='logout'){
+   try{await window.pedidosPush?.disconnect(rpc);}catch{}
    const {error}=await db.auth.signOut();if(error)throw error;
    role='';data=emptyData();draft={};approval={};receiptDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
   if(action==='refresh'){await refresh();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
+  if(action==='push-toggle'){flash(await window.pedidosPush.toggle(rpc));return;}
   const admin=role==='Administrador',o=orderBy(id);
   if(action==='alerts'){await refresh();next('alerts');return;}
   if(action==='alerts-read'||action==='alert-open'){
@@ -770,6 +775,12 @@ db?.auth.onAuthStateChange(event=>{
 });
 if(db)db.auth.getSession().then(({data:sessionData})=>{
  if(sessionData.session&&!recovery)request(async()=>{await refresh();next(tab);});
+});
+navigator.serviceWorker?.addEventListener('message',event=>{
+ if(event.data?.type!=='PEDIDOS_OPEN_ALERTS')return;
+ if(!role){openPushAlerts=true;return;}
+ tab='alerts';render();
+ if(!busy)request(async()=>{await refresh();render();});
 });
 setInterval(()=>{
  if(!role||busy||document.hidden)return;
