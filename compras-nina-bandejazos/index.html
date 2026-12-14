@@ -308,8 +308,12 @@ function supplierBlock(line,store){
 }
 function supply(){
  const today=day(new Date()), selected=filters.supplyDate||today;
+ const purchasable=data.orders.filter(o=>o.approvedAt&&o.lines.some(l=>buyQuantity(l)>0));
+ const dates=Array.from(new Set(purchasable.map(o=>day(o.at)))).sort().reverse().slice(0,5);
+ const dateLabel=value=>value.split('-').reverse().join('/');
+ const dateButtons=dates.map(value=>'<button type="button" data-action="supply-date" data-id="'+esc(value)+'" aria-pressed="'+(value===selected)+'">'+esc(dateLabel(value))+'</button>').join('');
  const blocks=new Map();
- for(const o of data.orders.filter(o=>o.approvedAt&&day(o.at)===selected)){
+ for(const o of purchasable.filter(o=>day(o.at)===selected)){
   for(const l of o.lines.filter(l=>buyQuantity(l)>0)){
    const id=supplierBlock(l,o.store);
    if(!blocks.has(id)) blocks.set(id,new Map());
@@ -324,7 +328,7 @@ function supply(){
  const entries=Array.from(blocks).sort(([a],[b])=>groups.findIndex(g=>a.startsWith(g))-groups.findIndex(g=>b.startsWith(g)));
  const special=blocks.get('Pedido especial');
  if(special&&!blocks.has('Frutas')) entries.splice(Math.max(0,entries.findIndex(([id])=>id==='Pedido especial')),0,['Frutas',new Map()]);
- return '<h1>Pedidos para WhatsApp</h1><p class="muted">Selecciona la fecha de la solicitud. Copia el texto del bloque correspondiente y pégalo en el chat del proveedor.</p><section class="card"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label></section>'+
+ return '<h1>Pedidos para WhatsApp</h1><p class="muted">Los pedidos aparecen por la fecha en que los enviaron, no por la fecha en que los aprobaste.</p><section class="card"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label>'+(dateButtons?'<div class="actions" style="margin-top:12px" aria-label="Fechas con pedidos aprobados"><strong>Fechas con pedidos aprobados:</strong>'+dateButtons+'</div>':'')+'</section>'+
  (entries.filter(([id])=>id!=='Pedido especial').map(([id,items],i)=>{
   const sort=(a,b)=>id.startsWith('Verduras')?['kg','und','atd'].indexOf(a.unit)-['kg','und','atd'].indexOf(b.unit):id==='Tubérculos'?rankTub(a.name)-rankTub(b.name):0;
   const format=(items)=>Array.from(items.values()).sort(sort).map(l=>'- '+qty(l.total)+(l.unit==='@'?'@':' '+l.unit)+' '+l.name).join('\n');
@@ -333,8 +337,8 @@ function supply(){
    return list.size?'\n*'+c.toUpperCase()+'*\n'+format(list):'';
   }).filter(Boolean).join('\n'):'\n'+format(items);
   const msg='*PEDIDO '+id.toUpperCase()+'*'+lines+(id==='Frutas'&&special?'\n\n*PEDIDO ESPECIAL*\n'+format(special):'');
-  return '<section class="card"><div class="row split"><h2>'+esc(id)+'</h2><div class="actions">'+button('Descargar texto','download-message',String(i))+button('Copiar para WhatsApp','copy',String(i),true)+'</div></div><textarea readonly aria-label="Pedido '+esc(id)+'" id="message-'+i+'">'+esc(msg)+'</textarea></section>';
- }).join('')||empty('Todavía no hay pedidos aprobados para esta fecha. Aprueba una solicitud en Pedidos o selecciona otra fecha.'));
+  return '<section class="card"><div class="row split"><h2>'+esc(id)+'</h2><div class="actions">'+button('Descargar texto','download-message',String(i))+button('Seleccionar texto','select-message',String(i))+button('Copiar para WhatsApp','copy',String(i),true)+'</div></div><textarea readonly style="user-select:text;-webkit-user-select:text" aria-label="Pedido '+esc(id)+'" id="message-'+i+'">'+esc(msg)+'</textarea><p class="muted" id="message-status-'+i+'" role="status" style="margin:4px 0 0"></p></section>';
+ }).join('')||empty('No hay cantidades aprobadas para comprar el '+dateLabel(selected)+'.'+(dates.some(value=>value!==selected)?' Toca una de las fechas con pedidos aprobados que aparecen arriba.':' Si hay solicitudes pendientes, revísalas en Pedidos.')));
 }
 function rankTub(name){const n=['papa','moraya','camote','beterraga','tarwi'].findIndex(prefix=>name.toLowerCase().startsWith(prefix));return n<0?5:n;}
 function history(){
@@ -617,9 +621,34 @@ document.addEventListener('change',e=>{
  if(e.target.id==='catalogGroup'){catalogGroup=e.target.value;applyCatalogFilters();}
  if(['supplyDate','historyDate','dashDate','dashPeriod','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
 });
+function selectSupplierText(field){
+ try{field.focus({preventScroll:true});}catch{try{field.focus();}catch{}}
+ try{field.select();}catch{}
+ try{field.setSelectionRange(0,field.value.length);}catch{}
+}
+async function supplierClipboard(id,copy){
+ const field=document.getElementById('message-'+id), status=document.getElementById('message-status-'+id);
+ if(!field||!status)return;
+ if(copy){
+  try{await navigator.clipboard.writeText(field.value);status.textContent='Copiado. Pégalo en el chat del proveedor.';return;}
+  catch{}
+ }
+ selectSupplierText(field);
+ if(copy){
+  try{if(document.execCommand?.('copy')){status.textContent='Copiado. Pégalo en el chat del proveedor.';return;}}
+  catch{}
+ }
+ status.textContent='Mantén presionado el texto y toca «Seleccionar todo» y «Copiar». En computadora usa Ctrl+C o ⌘C. También puedes descargar el texto.';
+}
 document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-action]');if(!b)return;
  const {action,id}=b.dataset;
+ if((action==='copy'||action==='select-message')&&role==='Administrador'&&tab==='supply'){
+  void supplierClipboard(id,action==='copy');return;
+ }
+ if(action==='supply-date'&&role==='Administrador'&&tab==='supply'&&/^\d{4}-\d{2}-\d{2}$/.test(id)){
+  filters.supplyDate=id;render();return;
+ }
  request(async()=>{
   if(action==='logout'){
    const {error}=await db.auth.signOut();if(error)throw error;
@@ -673,11 +702,6 @@ document.addEventListener('click',e=>{
   if(action==='download-message'&&admin){
    const field=document.querySelector('#message-'+id);
    download(new Blob([field.value],{type:'text/plain;charset=utf-8'}),field.getAttribute('aria-label').replaceAll(' ','-')+'.txt');
-  }
-  if(action==='copy'&&admin){
-   const field=document.querySelector('#message-'+id);
-   try{await navigator.clipboard.writeText(field.value);b.textContent='Copiado';}
-   catch{field.focus();field.select();b.textContent=document.execCommand('copy')?'Copiado':'Texto seleccionado. Pulsa ⌘C o Ctrl+C';}
   }
   if(action==='clear-test-orders'&&admin){
    const confirmation=prompt('Se archivarán TODOS los pedidos visibles de ambos locales, incluidas sus recepciones y alertas. Usa esta opción solo durante pruebas. Escribe LIMPIAR para continuar.');
