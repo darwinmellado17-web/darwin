@@ -80,8 +80,8 @@ begin
  select * into c from kardex_cocina.closures where local=p_local and day=p_day;
  return jsonb_build_object('profile',a.profile,'local',p_local,'day',p_day,'today',kardex_cocina.day_lima(),
   'closed',c.at is not null,'locked',exists(select 1 from kardex_cocina.closures where local=p_local and day>=p_day),
-  'rows',coalesce(c.report->'rows',kardex_cocina.summary(p_local,p_day)),
-  'moves',coalesce(c.report->'moves',kardex_cocina.day_moves(p_local,p_day)),
+  'rows',case when a.profile='cocina' then coalesce(c.report->'rows',kardex_cocina.summary(p_local,p_day)) else coalesce(c.report->'rows','[]'::jsonb) end,
+  'moves',case when a.profile='cocina' then coalesce(c.report->'moves',kardex_cocina.day_moves(p_local,p_day)) else coalesce(c.report->'moves','[]'::jsonb) end,
   'alerts',case when a.profile='cocina' then '[]'::jsonb else
    (select coalesce(jsonb_agg(to_jsonb(x) order by x.at desc),'[]') from
    (select local,day,at from kardex_cocina.closures order by at desc limit 60)x) end);
