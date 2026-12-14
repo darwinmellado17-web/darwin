@@ -27,6 +27,7 @@ await rec('23',ni,'salida',3);await rec('24',ni,'merma',1,'prueba');
 assert.equal((await state('NINA')).rows[0].final,10);
 await assert.rejects(rec('28',ni,'salida',50),/supera/);
 assert.deepEqual((await state('NINA')).alerts,[]);
+await login('14');assert.deepEqual((await state('NINA')).rows,[]);assert.deepEqual((await state('NINA')).moves,[]);
 await login('12');const bi=await item();assert.notEqual(ni,bi);
 await assert.rejects(rec('26',ni,'ingreso',7),/Insumo no disponible/);
 await rec('26',bi,'ingreso',7);await q("public.kardex_cocina_close($1)",[day]);
