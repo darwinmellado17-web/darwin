@@ -190,6 +190,30 @@ function groupedCatalog(products=data.products){
 const stockOf=id=>data.stock?.[id]??0;
 const buyQuantity=line=>Math.max(0,Math.round(((line.approved||0)-(line.fromStock||0))*1000)/1000);
 let stockSearch='';
+const pankoStockId='d2f0950e-8a01-4cb9-bbd1-5d3eca071e60';
+const pankoKitchen=()=>role==='NINA COCINA'||role==='BANDEJAZOS COCINA';
+const pankoAccess=()=>role==='Administrador'||pankoKitchen();
+let pankoRows=null,pankoLoadError=false,pankoRequestKey='',pankoRequestQuantity=null;
+async function refreshPanko(){
+ pankoRows=null;pankoLoadError=false;
+ if(!pankoAccess())return;
+ try{pankoRows=await rpc('compras_retiro_panko',{p_action:'list'});}catch(e){pankoLoadError=true;}
+}
+function pankoPanel(){
+ if(!pankoAccess())return '';
+ const available=Number(stockOf(pankoStockId));
+ const opening='<section class="card"><h2>Retiros de panko</h2><p>Disponible: <strong>'+qty(available)+' kg</strong>. No se envía a Proveedores.</p>';
+ if(pankoLoadError)return opening+'<p>No se pudo cargar el piloto. Usa Actualizar para volver a intentar.</p></section>';
+ if(!pankoRows)return opening+'<p>Cargando retiros…</p></section>';
+ const form=pankoKitchen()&&available>0?'<form class="row" data-panko="request"><label>Kilos a retirar<input name="quantity" type="number" inputmode="decimal" min="0.001" max="'+available+'" step="0.001" required></label><button class="primary">Solicitar retiro</button></form><p class="muted">El stock se descuenta cuando Administración confirma la entrega.</p>':'';
+ const rows=pankoRows.map(x=>{
+  const delivered=x.decided_at?(Number(x.delivered)===0?'No entregado':qty(x.delivered)+' kg entregados'):'Pendiente';
+  const max=Math.min(available,Number(x.requested));
+  const action=role==='Administrador'&&!x.decided_at?'<form class="row" data-panko="confirm" data-id="'+esc(x.id)+'"><label>Kilos entregados<input name="quantity" type="number" inputmode="decimal" min="0" max="'+max+'" step="0.001" required></label><button>Confirmar</button></form><small>Usa 0 si no hubo entrega.</small>':'';
+  return [esc(x.area),time(x.requested_at),qty(x.requested)+' kg',delivered,action];
+ });
+ return opening+form+(rows.length?table(['Cocina','Fecha','Solicitado','Estado','Entrega'],rows):'<p>No hay retiros registrados.</p>')+'</section>';
+}
 function warehouse(){
  const admin=role==='Administrador';
  const registered=data.products.filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
@@ -207,7 +231,7 @@ function warehouse(){
  const opening=admin?(data.openingWarehouse||[]):[];
  const openingCard=opening.length?'<section class="card"><h2>Conteo inicial: por contar</h2><p class="muted">El cero es provisional. Esta lista no representa el stock real ni genera alertas.</p>'+
  table(['Producto','Cantidad provisional','Estado'],opening.map(p=>[esc(p.name),'0','Por contar']))+'</section>':'';
- return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form:'')+openingCard+
+ return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form:'')+pankoPanel()+openingCard+
  '<section class="card"><h2>Stock registrado</h2><form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button></form>'+
  (items.length?catalog:registered.length?'<p>No hay productos registrados que coincidan con la búsqueda.</p>':'<p>Aún no hay stock registrado. Los productos del catálogo no aparecen aquí hasta registrar su saldo.</p>')+'</section>'+
  (admin?'<h2>Entregas a pedidos aprobados</h2><p class="muted">Confirma solo lo que entregaste. El sistema descontará el stock y reducirá la cantidad para el proveedor. Hazlo antes de copiar el pedido.</p>'+
@@ -655,7 +679,7 @@ document.addEventListener('click',e=>{
    role='';data=emptyData();draft={};approval={};receiptDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
-  if(action==='refresh'){await refresh();flash('Datos actualizados desde Supabase.');return;}
+  if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshPanko();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
   const admin=role==='Administrador',o=orderBy(id);
   if(action==='alerts'){await refresh();next('alerts');return;}
@@ -671,7 +695,7 @@ document.addEventListener('click',e=>{
    else next(matching.target);
    return;
   }
-  if(action==='tab'){if(tabsForRole().some(([t])=>t===id))next(id);return;}
+  if(action==='tab'){if(tabsForRole().some(([t])=>t===id)){if(id==='warehouse'){await refresh();await refreshPanko();}next(id);}return;}
   if(action==='review'&&!admin){
    if(!chosen().length||chosen().some(p=>!Number.isFinite(Number(draft[p.id].quantity))||Number(draft[p.id].quantity)<=0))return flash('Marca productos e ingresa cantidades mayores que cero.');
    next('review');
@@ -749,6 +773,19 @@ document.addEventListener('submit',e=>{
   if(form.id==='password'&&role){
    const {error}=await db.auth.updateUser({password:values.get('password')});if(error)throw error;
    tab=initialTab();flash('Contraseña actualizada.');return;
+  }
+  if(form.dataset.panko&&tab==='warehouse'&&pankoAccess()){
+   const submit=form.dataset.panko==='request';
+   const quantity=Number(values.get('quantity'));
+   if(!submit&&!confirm(quantity===0?'¿Cerrar este retiro sin entrega?':'¿Confirmar la entrega de '+qty(quantity)+' kg?'))return;
+   if(submit&&(!pankoRequestKey||pankoRequestQuantity!==quantity)){
+    pankoRequestKey=crypto.randomUUID();pankoRequestQuantity=quantity;
+   }
+   pankoRows=await rpc('compras_retiro_panko',{p_action:submit?'request':'confirm',p_id:submit?pankoRequestKey:form.dataset.id,p_quantity:quantity});
+   if(submit){pankoRequestKey='';pankoRequestQuantity=null;}
+   if(!submit)await refresh();
+   flash(submit?'Retiro solicitado. Aún no se descontó stock.':quantity===0?'Retiro cerrado sin entrega.':'Entrega registrada. Stock actualizado.');
+   return;
   }
   if(role!=='Administrador')return;
   if(form.dataset.warehouse){
