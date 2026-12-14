@@ -23,7 +23,7 @@ const labels={inicial:'Saldo inicial',ingreso:'Ingreso',salida:'Salida',merma:'M
 const roles={cocina:'Cocina',administracion:'Administración',chef_ejecutivo:'Chef ejecutivo'};
 let profile=null,state=null,busy=false,confirmClose='',movementKey=null;
 async function rpc(name,args){const {data,error}=await db.rpc('kardex_cocina_'+name,args);if(error)throw Error(error.message);return data;}
-async function run(fn,silent=false){if(busy)return;busy=true;try{await fn();}catch(e){if(!silent)status(e.message||'No se pudo completar la acción.');}finally{busy=false;}}
+async function run(fn,silent=false){if(busy)return;busy=true;const before=[$('store').disabled,$('date').disabled];$('store').disabled=$('date').disabled=true;try{await fn();}catch(e){if(!silent)status(e.message||'No se pudo completar la acción.');}finally{busy=false;$('store').disabled=profile?profile.profile==='cocina':before[0];$('date').disabled=before[1];}}
 function txt(tag,text,parent){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;}
 function table(rows){
  const table=$('rows');table.replaceChildren();
@@ -37,13 +37,13 @@ function render(){
  $('privateApp').classList.toggle('reader',!isKitchen);
  $('editor').hidden=!isKitchen||locked;$('end').hidden=!isKitchen||locked;
  $('notices').hidden=isKitchen;
- $('state').textContent=closed?'Cerrado':locked?'Cierre posterior':'Abierto';
+ $('state').textContent=closed?'Cerrado':locked?'Cierre posterior':'Sin cierre';
  $('end').textContent=confirmClose===state.day?'Confirmar cierre del día':'Revisar cierre';
  $('product').replaceChildren(...state.rows.map(x=>new Option(x.label+' · '+x.unit,x.id)));
  if(state.rows.some(x=>x.id===old))$('product').value=old;
  $('unit').textContent=state.rows.find(x=>x.id===$('product').value)?.unit||'';
  $('save').disabled=!state.rows.length;
- table(state.rows);
+ if(!isKitchen&&!closed){$('rows').replaceChildren();txt('p','Aún no hay cierre para esta fecha.',$('rows'));}else table(state.rows);
  $('detailTitle').textContent='Movimientos del día ('+state.moves.length+')';$('moves').replaceChildren();
  for(const m of state.moves)txt('li',labels[m.type]+' · '+fmt(m.qty)+' '+m.unit+' '+m.product+(m.note?' · '+m.note:''),$('moves'));
  $('noticeList').replaceChildren();
