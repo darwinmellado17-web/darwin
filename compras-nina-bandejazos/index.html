@@ -63,6 +63,12 @@ const categories = ['Limpieza','Lácteos','Abarrotes','Licores y bebidas'];
 const emptyData=()=>({products:[],orders:[],alerts:[],members:{}});
 let data=emptyData(), role='', tab='', draft={}, approval={}, receiptDraft={}, notice='';
 let busy=false;
+let historyArchive={canArchive:false,archivedIds:[]}, historyArchivedView=false;
+async function refreshHistoryArchive(){
+ try{historyArchive=await rpc('compras_historial_archivo_estado');}
+ catch{historyArchive={canArchive:false,archivedIds:[]};}
+ if(!historyArchive.canArchive)historyArchivedView=false;
+}
 async function request(fn){
  if(busy)return;
  busy=true;
@@ -339,10 +345,15 @@ function supply(){
 function rankTub(name){const n=['papa','moraya','camote','beterraga','tarwi'].findIndex(prefix=>name.toLowerCase().startsWith(prefix));return n<0?5:n;}
 function history(){
  const filter=filters.historyDate||'';
- const orders=data.orders.filter(o=>!filter||day(o.at)===filter).reverse();
- return '<div class="row split"><h1>Historial</h1>'+button('Exportar a Excel','export','',true)+(data.orders.length?button('Limpiar historial de pruebas','clear-test-orders'):'')+'</div><section class="card"><label>Fecha de solicitud<input type="date" id="historyDate" value="'+esc(filter)+'"></label></section>'+
+ const canArchive=historyArchive.canArchive===true;
+ const archived=new Set(canArchive?historyArchive.archivedIds:[]);
+ const showArchived=canArchive&&historyArchivedView;
+ const orders=data.orders.filter(o=>(!filter||day(o.at)===filter)&&(!canArchive||archived.has(o.id)===showArchived)).reverse();
+ const viewSwitch=canArchive?button(showArchived?'Volver al historial':'Ver archivados','history-archive-toggle'):'';
+ return '<div class="row split"><h1>'+(showArchived?'Pedidos archivados':'Historial')+'</h1><div class="actions">'+button('Exportar a Excel','export','',true)+viewSwitch+'</div></div><section class="card"><label>Fecha de solicitud<input type="date" id="historyDate" value="'+esc(filter)+'"></label>'+(canArchive?'<p class="muted">Archivar quita un pedido de tu vista del Historial. No cancela el pedido ni modifica Proveedores, Almacén o los reportes.</p>':'')+'</section>'+
  (orders.map(o=>'<section class="card">'+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
- (o.finalReceipt?'<p class="muted">Conformidad final · '+time(o.finalReceipt.at)+'</p>':'')+'</section>').join('')||empty('No hay pedidos para mostrar.'));
+ (o.finalReceipt?'<p class="muted">Conformidad final · '+time(o.finalReceipt.at)+'</p>':'')+
+ (canArchive?'<div class="actions">'+button(showArchived?'Restaurar al historial':'Archivar este pedido',showArchived?'history-restore':'history-archive',o.id)+'</div>':'')+'</section>').join('')||empty(showArchived?'No hay pedidos archivados para mostrar.':'No hay pedidos para mostrar.'));
 }
 const periods={daily:'Diario',weekly:'Semanal',fortnight:'Quincenal',monthly:'Mensual'};
 function periodBounds(date,mode){
@@ -623,10 +634,10 @@ document.addEventListener('click',e=>{
  request(async()=>{
   if(action==='logout'){
    const {error}=await db.auth.signOut();if(error)throw error;
-   role='';data=emptyData();draft={};approval={};receiptDraft={};catalogSearch='';catalogGroup='';next('');return;
+   role='';data=emptyData();draft={};approval={};receiptDraft={};catalogSearch='';catalogGroup='';historyArchive={canArchive:false,archivedIds:[]};historyArchivedView=false;next('');return;
   }
   if(!role)return;
-  if(action==='refresh'){await refresh();flash('Datos actualizados desde Supabase.');return;}
+  if(action==='refresh'){await refresh();if(role==='Administrador'&&tab==='history')await refreshHistoryArchive();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
   const admin=role==='Administrador',o=orderBy(id);
   if(action==='alerts'){await refresh();next('alerts');return;}
@@ -638,11 +649,11 @@ document.addEventListener('click',e=>{
    focusedOrder=matching.orderId;
    const order=orderBy(matching.orderId);
    if(matching.target==='adminReceive')filters.receiptStore='';
-   if(matching.target==='queue'&&(order?.approvedAt||order?.cancelledAt)){filters.historyDate='';next('history');}
+   if(matching.target==='queue'&&(order?.approvedAt||order?.cancelledAt)){filters.historyDate='';await refreshHistoryArchive();historyArchivedView=historyArchive.canArchive&&historyArchive.archivedIds.includes(matching.orderId);next('history');}
    else next(matching.target);
    return;
   }
-  if(action==='tab'){if(tabsForRole().some(([t])=>t===id))next(id);return;}
+  if(action==='tab'){if(tabsForRole().some(([t])=>t===id)){if(id==='history'){historyArchivedView=false;await refreshHistoryArchive();}next(id);}return;}
   if(action==='review'&&!admin){
    if(!chosen().length||chosen().some(p=>!Number.isFinite(Number(draft[p.id].quantity))||Number(draft[p.id].quantity)<=0))return flash('Marca productos e ingresa cantidades mayores que cero.');
    next('review');
@@ -679,13 +690,14 @@ document.addEventListener('click',e=>{
    try{await navigator.clipboard.writeText(field.value);b.textContent='Copiado';}
    catch{field.focus();field.select();b.textContent=document.execCommand('copy')?'Copiado':'Texto seleccionado. Pulsa ⌘C o Ctrl+C';}
   }
-  if(action==='clear-test-orders'&&admin){
-   const confirmation=prompt('Se archivarán TODOS los pedidos visibles de ambos locales, incluidas sus recepciones y alertas. Usa esta opción solo durante pruebas. Escribe LIMPIAR para continuar.');
-   if(confirmation!=='LIMPIAR')return;
-   const result=await rpc('compras_clear_test_orders',{confirmation});
-   data=result.snapshot;approval={};receiptDraft={};
-   flash('Historial limpio. Pedidos archivados: '+result.archived+'.');
-   return;
+  if(action==='history-archive-toggle'&&admin&&tab==='history'&&historyArchive.canArchive){
+   historyArchivedView=!historyArchivedView;render();return;
+  }
+  if((action==='history-archive'||action==='history-restore')&&admin&&tab==='history'&&historyArchive.canArchive&&o){
+   const archiving=action==='history-archive';
+   if(archiving&&!confirm('¿Archivar solo el pedido '+o.id.slice(-6).toUpperCase()+' de '+o.area+'? Puedes recuperarlo desde Ver archivados.'))return;
+   historyArchive=await rpc('compras_historial_archivo',{p_order:o.id,p_archive:archiving});
+   flash(archiving?'Pedido archivado de tu Historial.':'Pedido restaurado al Historial.');return;
   }
   if(action==='clear-price-search'&&admin){priceSearch='';document.querySelector('#priceSearchForm input').value='';filterPrices();return;}
   if(action==='remove-access'&&admin){
@@ -778,3 +790,4 @@ setInterval(()=>{
  request(async()=>{const before=JSON.stringify(data);await refresh();if(JSON.stringify(data)!==before)render();});
 },12000);
 </script></body></html>
+
