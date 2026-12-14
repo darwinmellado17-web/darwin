@@ -7,7 +7,7 @@ section{background:white;border:1px solid #e4e4d6;border-radius:16px;padding:16p
 label{display:block;font-size:.86rem;font-weight:700}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;padding:9px;margin-top:4px;border:1px solid #bfcac2;border-radius:8px;background:white;color:#172c25;min-height:43px}button{border:0;border-radius:9px;background:var(--ink);color:white;padding:10px 13px;font-weight:730;min-height:43px;cursor:pointer}button.secondary{background:#e9eee9;color:#183b31}
 button:disabled{opacity:.55;cursor:not-allowed}.full{grid-column:1/-1}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:.875rem}th,td{text-align:right;padding:8px;border-bottom:1px solid #e8ebe5;white-space:nowrap}th:first-child,td:first-child{text-align:left}th:last-child,td:last-child{background:#edf2e9;font-weight:800}
 #status:not(:empty){padding:10px 12px;border-radius:8px;background:#ece8d7}#noticeList article{padding:11px;background:#eef4ef;border-radius:10px;margin-top:8px}details{margin:10px 0}li{margin:.35em 0}.sectionTop{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.pill{font-size:.82rem;font-weight:750;color:#183b31;background:#e6efdf;border-radius:20px;padding:5px 10px}.sectionTop h2{margin:0}.split{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;align-items:start}@media(max-width:760px){.split{display:block}}@media(max-width:370px){.grid{grid-template-columns:1fr}}
-[hidden]{display:none!important}.split.reader{grid-template-columns:1fr}#addItem{margin-top:15px}</style><main><header><div class="eyebrow">NINA / BANDEJAZOS</div><h1>Kardex de Cocina</h1><p>Movimientos y cierres diarios por local.</p></header>
+[hidden]{display:none!important}.split.reader{grid-template-columns:1fr}#addItem{margin-top:15px}.corCard{padding:12px 0;border-bottom:1px solid #e4e4d6}</style><main><header><div class="eyebrow">NINA / BANDEJAZOS</div><h1>Kardex de Cocina</h1><p>Movimientos y cierres diarios por local.</p></header>
 <section id="loginPanel"><h2>Ingresar</h2><form id="login" class="grid"><label>Correo<input type="email" id="email" autocomplete="username" required></label><label>Contraseña<input type="password" id="pw" autocomplete="current-password" required></label><button class="full">Ingresar</button></form></section>
 <p id="status" role="status" aria-live="polite"></p>
 <div id="privateApp" hidden>
@@ -16,12 +16,13 @@ button:disabled{opacity:.55;cursor:not-allowed}.full{grid-column:1/-1}.scroll{ov
 <form id="move" class="grid"><label>Insumo<select id="product" required></select></label><label>Tipo<select id="type"><option value="inicial">Saldo inicial</option><option value="ingreso" selected>Ingreso</option><option value="salida">Salida</option><option value="merma">Merma</option><option value="ajuste_entrada">Ajuste de entrada</option><option value="ajuste_salida">Ajuste de salida</option></select></label><label>Cantidad <span id="unit"></span><input id="qty" type="number" step=".001" min="0" max="999999.999" inputmode="decimal" required></label><label>Referencia o motivo<input id="note" maxlength="240"></label><button id="save" class="full">Registrar</button></form>
 <details id="addItem"><summary>Agregar insumo de Cocina</summary><form id="itemForm" class="grid"><label>Nombre<input id="itemName" maxlength="120" required></label><label>Unidad<select id="itemUnit"><option>kg</option><option>L</option><option>und</option><option>pqt</option><option>bolsa</option><option>caja</option><option>atd</option></select></label><button class="full">Agregar insumo</button></form></details></section>
 <section><div class="sectionTop"><h2>Saldo del día</h2><span id="state" class="pill"></span></div><p class="muted">Inicial + conteo + ingresos − salidas − mermas + ajustes.</p><div class="scroll" id="rows"></div><details><summary id="detailTitle">Movimientos</summary><ul id="moves"></ul></details><div class="actions"><button id="end" hidden>Revisar cierre</button></div></section></div>
-<section id="notices" hidden><h2>Avisos de cierre</h2><p class="muted">Reportes por local y día, para Administración y el chef ejecutivo.</p><div id="noticeList"></div></section>
+<section id="corrections" hidden><h2>Correcciones autorizadas</h2><p class="muted">Cocina solicita. Administración decide. El cierre anterior queda en el historial.</p>
+<form id="requestForm" class="grid" hidden><label>Insumo<select id="corProduct" required></select></label><label>Tipo<select id="corType"><option value="ingreso">Ingreso omitido</option><option value="salida">Salida omitida</option><option value="merma">Merma omitida</option><option value="ajuste_entrada">Ajuste de entrada</option><option value="ajuste_salida">Ajuste de salida</option></select></label><label>Cantidad<input id="corQty" type="number" step=".001" min=".001" max="999999.999" required></label><label>Motivo<input id="corReason" maxlength="240" required></label><button class="full">Pedir autorización para esta fecha</button></form><div id="corList"></div></section><section id="notices" hidden><h2>Avisos de cierre</h2><p class="muted">Reportes por local y día, para Administración y el chef ejecutivo.</p><div id="noticeList"></div></section>
 </div></main><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script><script>const db=window.supabase.createClient('https://jhcofvowglppstxaixbh.supabase.co','sb_publishable_n3dXsjDECwekTrYiACfaWA_d9_x2RbU',{auth:{storageKey:'kardex-cocina-v1'}});
 const $=id=>document.getElementById(id), status=s=>{$('status').textContent=s;}, fmt=n=>new Intl.NumberFormat('es-PE',{maximumFractionDigits:3}).format(n);
 const labels={inicial:'Saldo inicial',ingreso:'Ingreso',salida:'Salida',merma:'Merma',ajuste_entrada:'Ajuste de entrada',ajuste_salida:'Ajuste de salida'};
 const roles={cocina:'Cocina',administracion:'Administración',chef_ejecutivo:'Chef ejecutivo'};
-let profile=null,state=null,busy=false,confirmClose='',movementKey=null;
+let profile=null,state=null,busy=false,confirmClose='',movementKey=null,correctionKey=null,correctionRows=[];
 async function rpc(name,args){const {data,error}=await db.rpc('kardex_cocina_'+name,args);if(error)throw Error(error.message);return data;}
 async function run(fn,silent=false){if(busy)return;busy=true;const before=[$('store').disabled,$('date').disabled];$('store').disabled=$('date').disabled=true;try{await fn();}catch(e){if(!silent)status(e.message||'No se pudo completar la acción.');}finally{busy=false;$('store').disabled=profile?profile.profile==='cocina':before[0];$('date').disabled=before[1];}}
 function txt(tag,text,parent){const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;}
@@ -37,7 +38,7 @@ function render(){
  $('privateApp').classList.toggle('reader',!isKitchen);
  $('editor').hidden=!isKitchen||locked;$('end').hidden=!isKitchen||locked;
  $('notices').hidden=isKitchen;
- $('state').textContent=closed?'Cerrado':locked?'Cierre posterior':'Sin cierre';
+ $('state').textContent=closed?(state.revision>1?'Cerrado · corregido v'+state.revision:'Cerrado'):locked?'Cierre posterior':'Sin cierre';
  $('end').textContent=confirmClose===state.day?'Confirmar cierre del día':'Revisar cierre';
  $('product').replaceChildren(...state.rows.map(x=>new Option(x.label+' · '+x.unit,x.id)));
  if(state.rows.some(x=>x.id===old))$('product').value=old;
@@ -48,14 +49,51 @@ function render(){
  for(const m of state.moves)txt('li',labels[m.type]+' · '+fmt(m.qty)+' '+m.unit+' '+m.product+(m.note?' · '+m.note:''),$('moves'));
  $('noticeList').replaceChildren();
  if(!isKitchen&&!state.alerts.length)txt('p','Todavía no hay cierres registrados.',$('noticeList'));
+ renderCorrections(isKitchen,locked);
  for(const r of state.alerts){
-  const row=txt('article','',$('noticeList')),b=txt('button','Ver '+r.local+' · '+r.day,row);
+  const row=txt('article','',$('noticeList')),b=txt('button','Ver '+r.local+' · '+r.day+(r.revision>1?' · corregido v'+r.revision:''),row);
   b.addEventListener('click',()=>run(async()=>{$('store').value=r.local;$('date').value=r.day;await refresh();$('rows').scrollIntoView({block:'start'});status('Mostrando cierre de '+r.local+'.');}));
  }
 }
+function renderCorrections(isKitchen,locked){
+ const panel=$('corrections'),box=$('corList'),selector=$('corProduct'),selected=selector.value;
+ panel.hidden=profile.profile==='chef_ejecutivo';
+ $('requestForm').hidden=!isKitchen||!locked;
+ selector.replaceChildren(...state.rows.map(x=>new Option(x.label+' · '+x.unit,x.id)));
+ if(state.rows.some(x=>x.id===selected))selector.value=selected;
+ if(profile.profile==='administracion'&&box.contains(document.activeElement))return;
+ box.replaceChildren();
+ for(const c of correctionRows){
+  const line=txt('article','',box);line.className='corCard';
+  txt('strong',c.local+' · '+c.day+' · '+labels[c.kind]+' · '+fmt(c.amount)+' '+c.unit+' '+c.label,line);
+  txt('p',c.reason,line);
+  txt('p',c.pending?'Pendiente':(c.approved?'Aprobada: ':'Rechazada: ')+c.decision,line);
+  if(c.pending&&profile.profile==='administracion'){
+   const form=txt('form','',line), label=txt('label','Motivo de la decisión',form);
+   const note=txt('input','',label);note.required=true;note.maxLength=240;
+   const actions=txt('div','',form);actions.className='actions';
+   const ok=txt('button','Autorizar y aplicar',actions),no=txt('button','Rechazar',actions);ok.value='yes';no.value='no';no.className='secondary';
+   form.addEventListener('submit',ev=>{ev.preventDefault();run(async()=>{
+    const approve=ev.submitter===ok;
+    await rpc('decide_correction',{p_id:c.id,p_approve:approve,p_decision:note.value.trim()});
+    if(box.contains(document.activeElement))document.activeElement.blur();
+    await refresh();status(approve?'Corrección aplicada. Se guardó la versión anterior del cierre.':'Solicitud rechazada.');
+   });});
+  }
+ }
+ if(!correctionRows.length&&!panel.hidden)txt('p','No hay solicitudes de corrección.',box);
+}
+$('requestForm').addEventListener('submit',ev=>{ev.preventDefault();run(async()=>{
+ const fields={p_day:state.day,p_item:$('corProduct').value,p_kind:$('corType').value,p_amount:Number($('corQty').value),p_reason:$('corReason').value.trim()};
+ const fingerprint=JSON.stringify(fields);
+ if(!correctionKey||correctionKey.fingerprint!==fingerprint)correctionKey={fingerprint,id:crypto.randomUUID()};
+ await rpc('request_correction',{p_id:correctionKey.id,...fields});
+ correctionKey=null;$('corQty').value='';$('corReason').value='';await refresh();status('Solicitud registrada. El cierre no cambia hasta que Administración autorice.');
+});});
 async function refresh(){
  const next=await rpc('state',{p_local:$('store').value,p_day:$('date').value});
- state=next;render();
+ const requests=profile.profile==='chef_ejecutivo'?[]:await rpc('corrections');
+ state=next;correctionRows=requests;render();
 }
 async function enter(){
  profile=await rpc('profile'); $('store').disabled=profile.profile==='cocina';$('store').value=profile.local||'NINA';
@@ -63,7 +101,7 @@ async function enter(){
  confirmClose='';movementKey=null;await refresh();$('loginPanel').hidden=true;$('privateApp').hidden=false;status('');
 }
 function clear(){
- profile=null;state=null;confirmClose='';movementKey=null;
+ profile=null;state=null;confirmClose='';movementKey=null;correctionKey=null;correctionRows=[];$('corList').replaceChildren();
  $('privateApp').hidden=true;$('loginPanel').hidden=false;$('rows').replaceChildren();$('moves').replaceChildren();$('noticeList').replaceChildren();$('pw').value='';
 }
 $('login').addEventListener('submit',e=>{e.preventDefault();run(async()=>{
@@ -92,5 +130,5 @@ $('end').addEventListener('click',()=>run(async()=>{
 }));
 db.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT')clear();});
 run(async()=>{const {data}=await db.auth.getSession();if(data.session)await enter();});
-setInterval(()=>{if(profile&&profile.profile!=='cocina'&&!document.hidden)run(refresh,true);},20000);
+setInterval(()=>{if(profile&&profile.profile!=='cocina'&&!document.hidden&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))run(refresh,true);},20000);
 </script></html>
