@@ -16,7 +16,7 @@ for(const [n,r,l] of [['11','cocina','NINA'],['12','cocina','BANDEJAZOS'],['13',
 }
 const login=n=>db.exec(`reset role;set request.uid='${uid(n)}';set role authenticated`);
 const q=async(s,p=[])=>Object.values((await db.query('select '+s+' as result',p)).rows[0])[0];
-const day=(await q("(now() at time zone 'America/Lima')::date::text"));
+const day=(await q("((now() at time zone 'America/Lima')::date-2)::text"));
 const item=()=>q("public.kardex_cocina_item('Aceite','L')");
 const state=l=>q("public.kardex_cocina_state($1,$2)",[l,day]);
 const rec=(n,i,k,a,note='')=>q("public.kardex_cocina_record($1,$2,$3,$4,$5,$6)",[uid(n),day,i,k,a,note]);
@@ -41,5 +41,30 @@ for(const n of ['13','14']){
 }
 await login('15');await assert.rejects(state('NINA'),/no tiene acceso/);
 await db.exec('set role anon');await assert.rejects(db.query('select public.kardex_cocina_profile()'),/permission denied/);
+const later=await q("(($1::date+1))::text",[day]);
+await login('11');
+await q("public.kardex_cocina_record($1,$2,$3,'salida',2,'prueba siguiente día')",[uid('41'),later,ni]);
+await q("public.kardex_cocina_close($1)",[later]);
+const ask=(n,qty,kind='salida')=>q("public.kardex_cocina_request_correction($1,$2,$3,$4,$5,'Movimiento omitido')",[uid(n),day,ni,kind,qty]);
+const approve=(n,yes=true)=>q("public.kardex_cocina_decide_correction($1,$2,'Comprobante cotejado')",[uid(n),yes]);
+await ask('42',2);await ask('42',2);await ask('43',50);await ask('44',1,'merma');
+assert.equal((await state('NINA')).rows[0].final,10);
+await assert.rejects(approve('42'),/Solo Administración/);
+await login('12');assert.deepEqual(await q("public.kardex_cocina_corrections()"),[]);
+await login('14');await assert.rejects(approve('42'),/Solo Administración/);
+assert.deepEqual(await q("public.kardex_cocina_corrections()"),[]);
+await login('13');assert.equal((await q("public.kardex_cocina_corrections()")).length,3);
+await assert.rejects(approve('43'),/saldo negativo/);
+await approve('44',false);await approve('42');await approve('42');
+assert.equal((await state('NINA')).rows[0].final,8);
+assert.equal((await state('NINA')).revision,2);
+const next=await q("public.kardex_cocina_state('NINA',$1)",[later]);
+assert.equal(next.rows[0].inicial,8);
+assert.equal(next.rows[0].final,6);
+assert.equal((await state('BANDEJAZOS')).revision,1);
+await db.exec('reset role');
+const history=await db.query("select day,revision,(report->'rows'->0->>'final')::numeric::int final from kardex_cocina.closure_previous order by day");
+assert.deepEqual(history.rows.map(x=>[x.revision,x.final]),[[1,10],[1,8]]);
+
 await db.close();
-console.log('Aprobado: saldos, local aislado, cierre único, roles lectores, accesos anónimo y no asignado denegados.');
+console.log('Aprobado: saldos, local aislado, cierre único, roles lectores, accesos y corrección autorizada con versiones anteriores.');
