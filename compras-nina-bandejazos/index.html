@@ -61,6 +61,13 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 .card[data-area-color]{border-inline-start:5px solid var(--area-bg)}
 .order-title{margin:0;font-size:1.1rem;min-width:0}
 .order-subtitle{margin-top:8px}
+.check-line{border:1px solid #e5dcd2;border-radius:12px;padding:12px;margin:0 0 10px;min-width:0}
+.check-line legend{font-weight:700;padding:0 5px;max-width:100%;overflow-wrap:anywhere}
+.check-line select{width:100%}
+.check-partial{margin-top:10px}
+.check-qty{font-variant-numeric:tabular-nums}
+.reg-line{padding:12px 0;border-top:1px solid #e5dcd2}
+.reg-line form{margin:10px 0 0}
 </style></head><body>
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
@@ -98,6 +105,7 @@ async function write(action,payload={}){
  data=await rpc('compras_write',{action,payload});
 }
 const filters={};
+let checklistDraft={};
 let focusedOrder='';
 const app=document.querySelector('#app');
 const session=document.querySelector('#session');
@@ -141,12 +149,12 @@ function alerts(){
  return '<h1>Alertas</h1>'+(items.some(a=>!a.readAt)?'<div class="actions" style="margin-bottom:14px">'+button('Marcar todas como leídas','alerts-read')+'</div>':'')+
  (items.map(a=>'<section class="card"><div class="row split"><h2>'+esc(a.title)+'</h2>'+(a.readAt?'':'<span class="pill warning">Nueva</span>')+'</div><p class="muted">'+esc(a.area)+' · '+time(a.at)+' · '+esc(a.orderId.slice(-6).toUpperCase())+'</p>'+button('Ver pedido','alert-open',a.id)+'</section>').join('')||empty('Aún no hay alertas para este acceso.'));
 }
-const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['warehouse','Almacén'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
+const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['regularize','Por regularizar'],['warehouse','Almacén'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
 const reviewerRole='CONTROL';
 const isReviewer=()=>role===reviewerRole||role==='Revisión de recepciones';
 const initialTab=()=>role==='Administrador'?'queue':isReviewer()?'adminReceive':'new';
 const tabsForRole=()=>role==='Administrador'?tabMapAdmin:isReviewer()?[['adminReceive','Recepciones']]:tabMapArea;
-const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción'],['warehouse','Almacén']];
+const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción'],['checklist','Checklist'],['regularize','Por regularizar'],['warehouse','Almacén']];
 const areaColors = new Set(["bandejazos-cocina","bandejazos-barra","bandejazos-salon","nina-cocina","nina-barra","nina-salon"]);
 function areaColorAttr(area){
  const key=String(area??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,'-');
@@ -162,7 +170,7 @@ function render(){
   return;
  }
  const nav = tabsForRole().map(([id,label])=>'<button data-action="tab" data-id="'+id+'"'+(id===tab?' class="active" aria-current="page"':'')+'>'+label+(id==='adminReceive'&&data.orders.some(readyToClose)?' ('+data.orders.filter(readyToClose).length+')':'')+'</button>').join('');
- const views={password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,warehouse,history,dashboard,prices,access};
+ const views={password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,checklist,regularize,warehouse,history,dashboard,prices,access};
  app.innerHTML='<nav aria-label="Secciones">'+nav+'</nav>'+(notice?'<div class="notice" role="status">'+esc(notice)+'</div>':'')+views[tab]();
  if(tab==='new')applyCatalogFilters();
  if(tab==='prices')filterPrices();
@@ -280,7 +288,7 @@ function summary(o){return '<span id="order-'+esc(o.id)+'"></span>'+ '<div class
 const empty=message=>'<section class="card"><p>'+message+'</p></section>';
 function mine(){
  const orders=ordersForArea().slice().reverse();
- return '<h1>Mis pedidos</h1>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Compra aprobada','Recibido'],o.lines.map(l=>[esc(l.name),qty(l.requested)+' '+esc(l.unit),o.approvedAt?(l.approved?qty(l.approved)+' '+esc(l.unit):'No comprar'):'—',o.approvedAt?qty(l.received||0):'—']))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+(o.approvedAt?' · Aprobado '+pen(sum(o.lines,'approved')):'')+'</p></section>').join('')||empty('Todavía no hay solicitudes de esta área.'));
+ return '<h1>Mis pedidos</h1>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Compra aprobada','Recibido'],o.lines.map(l=>[esc(l.name),qty(l.requested)+' '+esc(l.unit),o.approvedAt?(l.approved?qty(l.approved)+' '+esc(l.unit):'No comprar'):'—',o.approvedAt?qty(l.received||0):'—']))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+(o.approvedAt?' · Aprobado '+pen(sum(o.lines,'approved')):'')+'</p>'+(openReceipt(o)&&o.lines.some(balance)?button('Abrir checklist','open-checklist',o.id):'')+'</section>').join('')||empty('Todavía no hay solicitudes de esta área.'));
 }
 function queue(){
  const orders=data.orders.filter(o=>!o.approvedAt&&!o.cancelledAt).reverse();
@@ -309,6 +317,49 @@ function receive(){
   return [esc(l.name),qty(balance(l))+' '+esc(l.unit),...['bad','missing'].map(field=>inputNum((field==='bad'?'Cantidad malograda de ':'Cantidad que no llegó de ')+l.name,d[field],'data-order="'+esc(o.id)+'" data-line="'+esc(l.id)+'" data-receipt="'+field+'"')),'<span data-receipt-good data-pending="'+balance(l)+'" data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(receiptGoodText(balance(l),d,l.unit))+'</span>','<input aria-label="Comentario de recepción" data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="comment" value="'+esc(d.comment)+'">'];
  }))+'<div class="actions" style="margin-top:12px">'+button('Enviar recepción al administrador','receive',o.id,true)+button(waitingForDelivery(o)?'Llegó todo lo pendiente':'Llegó todo conforme','receive-all',o.id)+
  (waitingForDelivery(o)?'':button(o.lines.some(l=>l.received>0)?'No llegó lo pendiente':'No llegó el pedido','missing',o.id))+'</div></section>').join('')||empty('No hay pedidos pendientes de recepción.'));
+}
+const openReceipt=o=>Boolean(o.approvedAt&&!o.finalReceipt&&!o.cancelledAt);
+const ownOpenReceipt=o=>Boolean(area()&&o?.area===role&&openReceipt(o));
+const hasReportedReceipt=l=>(l.events||[]).some(e=>typeof e.good==='number');
+const regularizeLines=o=>openReceipt(o)?o.lines.filter(l=>balance(l)>0&&hasReportedReceipt(l)):[];
+function checklistAmounts(pending,entry){
+ if(!entry?.state)return null;
+ if(entry.expected!==pending)return {invalid:true};
+ if(entry.state==='good')return {good:pending,bad:0};
+ if(entry.state==='missing')return {good:0,bad:0};
+ if(entry.state!=='partial')return {invalid:true};
+ if(!(Number(entry.bad||0)>0||Number(entry.missing||0)>0))return {invalid:true};
+ return receiptExceptions(pending,{bad:entry.bad??'',missing:entry.missing??''});
+}
+function checklist(){
+ if(!area())return empty('Este checklist es para el área que hizo el pedido.');
+ const orders=ordersForArea().filter(o=>openReceipt(o)&&o.lines.some(balance)).slice().reverse();
+ return '<h1>Checklist de recepción</h1><p class="muted">Marca solo lo que revisaste. Lo que falte o llegue malogrado aparecerá en Por regularizar. Lo que dejes sin marcar no se registra.</p>'+
+ (orders.map(o=>orderCard(o)+summary(o)+o.lines.filter(balance).map(l=>{
+  const pending=balance(l),saved=checklistDraft[o.id]?.[l.id],d=saved?.expected===pending?saved:{};
+  const attrs=' data-check-order="'+esc(o.id)+'" data-check-line="'+esc(l.id)+'" data-check-pending="'+pending+'"';
+  return '<fieldset class="check-line"><legend>'+esc(l.name)+'</legend><p class="muted check-qty">Por recibir: '+qty(pending)+' '+esc(l.unit)+'</p>'+
+   '<label>¿Qué llegó?<select aria-label="Recepción: '+esc(l.name)+'"'+attrs+' data-check-field="state">'+
+   [['','Sin revisar'],['good','Llegó conforme'],['missing','No llegó'],['partial','Llegó incompleto o malogrado']].map(([id,label])=>'<option value="'+id+'"'+(d.state===id?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+   '<div class="check-partial" data-check-partial'+(d.state==='partial'?'':' hidden')+'><div class="row">'+
+   ['missing','bad'].map(k=>'<label>'+(k==='bad'?'Malogrado':'No llegó')+inputNum((k==='bad'?'Malogrado ':'No llegó ')+l.name,d[k],attrs+' data-check-field="'+k+'" inputmode="decimal" max="'+pending+'"')).join('')+
+   '</div><p class="muted">Conforme: <span data-check-good data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(receiptGoodText(pending,d,l.unit))+'</span></p></div></fieldset>';
+ }).join('')+button('Guardar checklist','save-checklist',o.id,true)+'</section>').join('')||empty('No hay pedidos aprobados pendientes de recepción.'));
+}
+function regularize(){
+ const admin=role==='Administrador';
+ if(!admin&&!area())return empty('Vista no disponible para este acceso.');
+ const orders=(admin?data.orders:ordersForArea()).filter(o=>regularizeLines(o).length).slice().reverse();
+ return '<h1>Por regularizar</h1><p class="muted">Solo figuran cantidades que aún no se recibieron conformes y ya fueron reportadas. Quedan vinculadas al pedido original; no se genera otra compra.</p>'+
+ (orders.map(o=>{
+  const lines=regularizeLines(o);
+  const allPendingReported=o.lines.filter(balance).length===lines.length;
+  return orderCard(o)+summary(o)+lines.map(l=>{
+   const pending=balance(l);
+   return '<div class="reg-line"><strong>'+esc(l.name)+'</strong> · '+qty(pending)+' '+esc(l.unit)+' por regularizar'+
+   (admin?'<details><summary>Registrar acuerdo para este producto</summary><form class="row" data-regularize="'+esc(o.id)+'" data-line="'+esc(l.id)+'"><label>Cantidad que no se repondrá '+inputNum('Cantidad a cerrar de '+l.name,pending,'name="quantity" min="0.001" max="'+pending+'" inputmode="decimal" required')+'</label><label>Motivo o acuerdo<input name="note" required maxlength="500"></label><button>Guardar acuerdo</button></form></details>':'')+'</div>';
+  }).join('')+(admin?(allPendingReported?button('Concluir todos los faltantes','regularize-all',o.id):'<p class="muted">Todavía hay productos sin revisar en este pedido.</p>'):button('Registrar lo que llegó después','tab','checklist'))+'</section>';
+ }).join('')||empty('No hay faltantes por regularizar.'));
 }
 function quantityColumns(o,l){
  const measure=n=>qty(n)+' '+esc(l.unit);
@@ -645,11 +696,21 @@ async function registerReceipt(o,action){
   if(!Object.keys(items).length)return flash('Indica cuánto llegó malogrado o no llegó en al menos un insumo. Si llegó todo conforme, usa ese botón.');
  }
  await write('receive',{id:o.id,mode,items});
- delete receiptDraft[o.id];
+ delete receiptDraft[o.id];delete checklistDraft[o.id];
  flash(mode==='missing'?'Aviso enviado. El pedido quedó en espera de entrega.':'Recepción enviada al administrador.');
 }
 document.addEventListener('input',e=>{
- const t=e.target,{draft:field,id,approve,receipt,order,line}=t.dataset;
+ const t=e.target,{draft:field,id,approve,receipt,order,line,checkField,checkOrder,checkLine,checkPending}=t.dataset;
+ if(checkField&&tab==='checklist'&&area()){
+  const pending=Number(checkPending),o=orderBy(checkOrder),l=o?.lines.find(l=>l.id===checkLine);
+  if(!ownOpenReceipt(o)||!l||balance(l)!==pending)return;
+  const items=(checklistDraft[checkOrder]??={});
+  const d=items[checkLine]?.expected===pending?items[checkLine]:(items[checkLine]={expected:pending});
+  d[checkField]=t.value;
+  const box=t.closest('.check-line'),panel=box?.querySelector('[data-check-partial]'),out=box?.querySelector('[data-check-good]');
+  if(panel)panel.hidden=d.state!=='partial';
+  if(out)out.textContent=receiptGoodText(pending,d,l.unit);
+ }
  if(field){(draft[id]??={})[field]=field==='checked'?t.checked:t.value;document.querySelector('#estimate').textContent=pen(estimate());}
  if(approve){((approval[order]??={})[line]??={})[approve]=approve==='skip'?t.checked:t.value;}
  if(receipt){
@@ -695,7 +756,7 @@ document.addEventListener('click',e=>{
  request(async()=>{
   if(action==='logout'){
    const {error}=await db.auth.signOut();if(error)throw error;
-   role='';data=emptyData();draft={};approval={};receiptDraft={};catalogSearch='';catalogGroup='';next('');return;
+   role='';data=emptyData();draft={};approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
   if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshPanko();flash('Datos actualizados desde Supabase.');return;}
@@ -735,6 +796,29 @@ document.addEventListener('click',e=>{
    await write('archive',{id});flash('Producto retirado del catálogo.');
   }
   if(['receive','receive-all','missing'].includes(action)&&!admin&&o?.area===role&&o.approvedAt)await registerReceipt(o,action);
+  if(action==='open-checklist'&&ownOpenReceipt(o)&&o.lines.some(balance)){focusedOrder=o.id;next('checklist');return;}
+  if(action==='save-checklist'&&tab==='checklist'&&ownOpenReceipt(o)){
+   const items={};
+   for(const l of o.lines){
+    const entry=checklistDraft[o.id]?.[l.id],pending=balance(l);
+    if(!entry?.state)continue;
+    const amount=checklistAmounts(pending,entry);
+    if(amount?.invalid)return flash('Revisa '+l.name+': la cantidad cambió o falta indicar cuánto no llegó o llegó malogrado.');
+    if(pending<=0||!amount)continue;
+    items[l.id]={good:amount.good,bad:amount.bad,comment:''};
+   }
+   if(!Object.keys(items).length)return flash('Marca al menos un producto antes de guardar.');
+   await write('receive',{id:o.id,mode:'partial',items});
+   delete checklistDraft[o.id];delete receiptDraft[o.id];
+   tab=regularizeLines(orderBy(o.id)||o).length?'regularize':'checklist';
+   flash('Checklist guardado en el pedido original.');return;
+  }
+  if(action==='regularize-all'&&admin&&tab==='regularize'&&o){
+   const pending=regularizeLines(o);
+   if(!pending.length||pending.length!==o.lines.filter(balance).length)return flash('No se puede cerrar: hay cantidades sin revisar.');
+   if(!confirm('¿Concluir todos los faltantes de este pedido sin reposición? La cantidad recibida se conserva.'))return;
+   await write('close-missing',{id});flash('Faltantes concluidos sin reposición.');return;
+  }
   if(action==='close-missing'&&admin&&o){
    if(!confirm('¿Concluir este pedido? Lo que no llegó quedará registrado como faltante y se conservará la cantidad recibida.'))return;
    await write('close-missing',{id});flash('Pedido concluido. Los faltantes quedaron registrados.');return;
@@ -833,6 +917,12 @@ document.addEventListener('submit',e=>{
   if(form.id==='import'){
    const count=await importPrices(values.get('file'));flash('Cotización procesada. Productos: '+count+'.');
   }
+  if(form.dataset.regularize&&role==='Administrador'&&tab==='regularize'){
+   const o=orderBy(form.dataset.regularize),l=o&&regularizeLines(o).find(l=>l.id===form.dataset.line);
+   const q=Number(values.get('quantity')),note=String(values.get('note')||'').trim();
+   if(!l||!Number.isFinite(q)||q<=0||q>balance(l)||!note)return flash('Indica una cantidad pendiente válida y el motivo.');
+   await write('resolve',{id:o.id,product:l.id,quantity:q,note});flash('Acuerdo registrado solo para este producto.');return;
+  }
   if(form.dataset.resolution){
    await write('resolve',{id:form.dataset.resolution,product:form.dataset.line,quantity:Number(values.get('quantity')),note:values.get('note')});
    flash('Acuerdo registrado.');
@@ -846,7 +936,7 @@ db?.auth.onAuthStateChange(event=>{
   recovery=true;
   setTimeout(()=>request(async()=>{await refresh();next('password');}),0);
  }
- if(event==='SIGNED_OUT'&&role){role='';data=emptyData();draft={};approval={};receiptDraft={};next('');}
+ if(event==='SIGNED_OUT'&&role){role='';data=emptyData();draft={};approval={};receiptDraft={};checklistDraft={};next('');}
 });
 if(db)db.auth.getSession().then(({data:sessionData})=>{
  if(sessionData.session&&!recovery)request(async()=>{await refresh();next(tab);});
