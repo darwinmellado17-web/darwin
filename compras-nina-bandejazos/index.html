@@ -61,6 +61,11 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 .card[data-area-color]{border-inline-start:5px solid var(--area-bg)}
 .order-title{margin:0;font-size:1.1rem;min-width:0}
 .order-subtitle{margin-top:8px}
+.supplier-areas{gap:6px;margin:4px 0 12px;font-size:.8rem}
+.supplier-head{row-gap:0}
+.supplier-actions{margin-bottom:10px}
+.supplier-send{margin-top:10px;flex-wrap:wrap}
+.supplier-sent{background:#e1eee5;color:#174b35}
 </style></head><body>
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
@@ -341,8 +346,29 @@ const meatSuppliers = new Map([
  ['solomillo de cerdo','Liseth Chanchos'], ['panceta de cerdo','Liseth Chanchos'],
  ['lomo fino','Lomo fino']
 ]);
+const organicSupplier='ORGÁNICA CHOCCO';
+const organicProducts=new Set(['flores comestibles','micromix','micro mix','tomate cherry','lechuga verde','lechuga morada']);
+const supplierSendKey='pedidos.supplier-sent.v1';
+let supplierCards=[];
+function supplierMark(card){
+ try {
+  const value=JSON.parse(localStorage.getItem(supplierSendKey)||'{}')[card.key];
+  return value?.signature===card.signature?value.at:null;
+ }catch{return null;}
+}
+function toggleSupplierMark(card){
+ const now=supplierMark(card);
+ try{
+  const marks=Object.assign(Object.create(null),JSON.parse(localStorage.getItem(supplierSendKey)||'{}'));
+  if(now)delete marks[card.key];
+  else marks[card.key]={signature:card.signature,at:new Date().toISOString()};
+  localStorage.setItem(supplierSendKey,JSON.stringify(marks));
+  return true;
+ }catch{return false;}
+}
 function supplierBlock(line,store){
- if(line.group==='Verduras'||line.group==='Acuario')return line.group+' '+store;
+ if(organicProducts.has(norm(line.name)))return organicSupplier;
+ if(line.group==='Verduras')return line.group+' '+store;
  if(line.group==='Carnes'){
   const supplier=meatSuppliers.get(norm(line.name));
   if(supplier)return 'Carnes – '+supplier;
@@ -355,23 +381,29 @@ function supply(){
  const dates=Array.from(new Set(purchasable.map(o=>day(o.at)))).sort().reverse().slice(0,5);
  const dateLabel=value=>value.split('-').reverse().join('/');
  const dateButtons=dates.map(value=>'<button type="button" data-action="supply-date" data-id="'+esc(value)+'" aria-pressed="'+(value===selected)+'">'+esc(dateLabel(value))+'</button>').join('');
- const blocks=new Map();
+ const blocks=new Map(), contributors=new Map(), sources=new Map();
+ supplierCards=[];
  for(const o of purchasable.filter(o=>day(o.at)===selected)){
   for(const l of o.lines.filter(l=>buyQuantity(l)>0)){
    const id=supplierBlock(l,o.store);
+   if(!contributors.has(id))contributors.set(id,new Set());
+   if(o.area)contributors.get(id).add(o.area);
+   if(!sources.has(id))sources.set(id,[]);
+   sources.get(id).push([o.id,l.id,buyQuantity(l)]);
    if(!blocks.has(id)) blocks.set(id,new Map());
    const items=blocks.get(id);
    const unit=l.group==='Riko Pollo'&&/pecho|pechuga/i.test(l.name)&&/^jabas?$/i.test(l.unit)?'mallas':l.unit;
    const quantity=buyQuantity(l)*(unit!==l.unit?4:1);
    const product=unit!==l.unit?'Pecho':l.name;
-   const k=[product.toLowerCase(),unit,l.category].join('|');
+   const k=JSON.stringify([id===organicSupplier?norm(product).replace(/^micro mix$/,'micromix'):product.toLowerCase(),unit,id===organicSupplier?'':l.category]);
    const item=items.get(k)||{...l,name:product,unit,total:0};item.total+=quantity;items.set(k,item);
   }
  }
- const entries=Array.from(blocks).sort(([a],[b])=>groups.findIndex(g=>a.startsWith(g))-groups.findIndex(g=>b.startsWith(g)));
+ const blockRank=id=>id===organicSupplier?groups.indexOf('Verduras')+.5:groups.findIndex(g=>id.startsWith(g));
+ const entries=Array.from(blocks).sort(([a],[b])=>blockRank(a)-blockRank(b));
  const special=blocks.get('Pedido especial');
  if(special&&!blocks.has('Frutas')) entries.splice(Math.max(0,entries.findIndex(([id])=>id==='Pedido especial')),0,['Frutas',new Map()]);
- return '<h1>Pedidos para WhatsApp</h1><p class="muted">Los pedidos aparecen por la fecha en que los enviaron, no por la fecha en que los aprobaste.</p><section class="card"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label>'+(dateButtons?'<div class="actions" style="margin-top:12px" aria-label="Fechas con pedidos aprobados"><strong>Fechas con pedidos aprobados:</strong>'+dateButtons+'</div>':'')+'</section>'+
+ return '<h1>Pedidos para WhatsApp</h1><p class="muted">Se muestran las compras aprobadas de la fecha de solicitud. Los bloques sin nombre de local suman ambos locales. Marca el envío después de mandarlo por WhatsApp; la marca se guarda en este navegador.</p><section class="card"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label>'+(dateButtons?'<div class="actions" style="margin-top:12px" aria-label="Fechas con pedidos aprobados"><strong>Fechas con pedidos aprobados:</strong>'+dateButtons+'</div>':'')+'</section>'+
  (entries.filter(([id])=>id!=='Pedido especial').map(([id,items],i)=>{
   const sort=(a,b)=>id.startsWith('Verduras')?['kg','und','atd'].indexOf(a.unit)-['kg','und','atd'].indexOf(b.unit):id==='Tubérculos'?rankTub(a.name)-rankTub(b.name):0;
   const format=(items)=>Array.from(items.values()).sort(sort).map(l=>'- '+qty(l.total)+(l.unit==='@'?'@':' '+l.unit)+' '+l.name).join('\n');
@@ -380,7 +412,19 @@ function supply(){
    return list.size?'\n*'+c.toUpperCase()+'*\n'+format(list):'';
   }).filter(Boolean).join('\n'):'\n'+format(items);
   const msg='*PEDIDO '+id.toUpperCase()+'*'+lines+(id==='Frutas'&&special?'\n\n*PEDIDO ESPECIAL*\n'+format(special):'');
-  return '<section class="card"><div class="row split"><h2>'+esc(id)+'</h2><div class="actions">'+button('Descargar texto','download-message',String(i))+button('Seleccionar texto','select-message',String(i))+button('Copiar para WhatsApp','copy',String(i),true)+'</div></div><textarea readonly style="user-select:text;-webkit-user-select:text" aria-label="Pedido '+esc(id)+'" id="message-'+i+'">'+esc(msg)+'</textarea><p class="muted" id="message-status-'+i+'" role="status" style="margin:4px 0 0"></p></section>';
+  const names=new Set([...(contributors.get(id)||[]),...(id==='Frutas'?(contributors.get('Pedido especial')||[]):[])]);
+  const tags=[...names].sort().map(areaLabel).join('');
+  const totals=Array.from(items.values(),l=>[l.name,l.unit,l.category,Number(l.total.toFixed(3))]).map(x=>JSON.stringify(x)).sort();
+  if(id==='Frutas'&&special)totals.push(...Array.from(special.values(),l=>JSON.stringify([l.name,l.unit,l.category,Number(l.total.toFixed(3))])).sort());
+  const sourceKeys=[...(sources.get(id)||[]),...(id==='Frutas'?(sources.get('Pedido especial')||[]):[])].map(x=>JSON.stringify(x)).sort();
+  const card={key:JSON.stringify([selected,id]),signature:JSON.stringify([totals,sourceKeys])};
+  supplierCards[i]=card;
+  const marked=supplierMark(card);
+  const areaAttr=names.size===1?areaColorAttr([...names][0]):'';
+  return '<section class="card"'+areaAttr+'><div class="row split supplier-head"><h2>'+esc(id)+'</h2></div>'+(tags?'<div class="row supplier-areas">'+tags+'</div>':'')+
+   '<div class="actions supplier-actions">'+button('Descargar texto','download-message',String(i))+button('Seleccionar texto','select-message',String(i))+button('Copiar para WhatsApp','copy',String(i),true)+'</div>'+
+   '<textarea readonly style="user-select:text;-webkit-user-select:text" aria-label="Pedido '+esc(id)+'" id="message-'+i+'">'+esc(msg)+'</textarea><p class="muted" id="message-status-'+i+'" role="status" style="margin:4px 0 0"></p>'+
+   '<div class="row supplier-send"><span class="pill '+(marked?'supplier-sent':'warning')+'">'+(marked?'Enviado · '+esc(time(marked)):'Pendiente de envío')+'</span>'+button(marked?'Desmarcar envío':'Marcar como enviado','supplier-sent',String(i))+'</div></section>';
  }).join('')||empty('No hay cantidades aprobadas para comprar el '+dateLabel(selected)+'.'+(dates.some(value=>value!==selected)?' Toca una de las fechas con pedidos aprobados que aparecen arriba.':' Si hay solicitudes pendientes, revísalas en Pedidos.')));
 }
 function rankTub(name){const n=['papa','moraya','camote','beterraga','tarwi'].findIndex(prefix=>name.toLowerCase().startsWith(prefix));return n<0?5:n;}
@@ -686,6 +730,17 @@ async function supplierClipboard(id,copy){
 document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-action]');if(!b)return;
  const {action,id}=b.dataset;
+ if(action==='supplier-sent'){
+  if(role!=='Administrador'||tab!=='supply'||!/^\d+$/.test(id))return;
+  const card=supplierCards[Number(id)];
+  if(!card)return;
+  if(!toggleSupplierMark(card)){
+   const status=document.getElementById('message-status-'+id);
+   if(status)status.textContent='No se pudo guardar la marca en este navegador.';
+   return;
+  }
+  render();document.querySelector('button[data-action="supplier-sent"][data-id="'+id+'"]')?.focus({preventScroll:true});return;
+ }
  if((action==='copy'||action==='select-message')&&role==='Administrador'&&tab==='supply'){
   void supplierClipboard(id,action==='copy');return;
  }
