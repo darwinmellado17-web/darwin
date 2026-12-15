@@ -241,18 +241,30 @@ function pankoPanel(){
  });
  return opening+form+(rows.length?table(['Cocina','Fecha','Solicitado','Estado','Entrega'],rows):'<p>No hay retiros registrados.</p>')+'</section>';
 }
+function warehouseEditForm(p,action,field,button){
+ return '<form class="row" data-warehouse-edit="'+action+'" data-id="'+esc(p.id)+'">'+field+
+  '<label>Motivo<input name="reason" required maxlength="500"></label><button>'+button+'</button></form>';
+}
+function warehouseControls(p){
+ const amount=Number(stockOf(p.id));
+ return '<details><summary>Editar</summary>'+
+ warehouseEditForm(p,'rename','<label>Nombre en Almacén<input name="value" value="'+esc(p.name)+'" maxlength="120" required></label>','Guardar nombre')+
+ warehouseEditForm(p,'count','<label>Conteo real ('+esc(p.unit)+')<input type="number" name="value" min="0" max="99999999" step="0.001" inputmode="decimal" value="'+esc(amount)+'" required></label>','Corregir cantidad')+
+ (amount===0?warehouseEditForm(p,'archive','','Quitar de Almacén'):'<small>Para quitarlo de Almacén, debe estar sin stock.</small>')+'</details>';
+}
 function warehouse(){
  const admin=role==='Administrador';
+ const canEdit=admin&&data.canManageWarehouseItems===true;
  const registered=(data.warehouseProducts||data.products).filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
  const visible=admin?registered:registered.filter(p=>Number(stockOf(p.id))>0);
  const items=visible.filter(p=>norm(p.name).includes(norm(stockSearch)));
  const riceSack=data.products.find(p=>p.id==='38959742-8f2d-4cb1-a237-b22e81831335'&&p.unit==='saco');
  const riceSackCost=Number(riceSack?price(riceSack):NaN);
  const riceBagCost=riceSackCost>0?riceSackCost/45*5:null;
- const catalog=table(['Producto','Sección','Stock compartido'],items.map(p=>[
+ const catalog=table(['Producto','Sección','Stock compartido',...(canEdit?['Acciones']:[])],items.map(p=>[
   esc(p.name)+(p.id==='c41b62c4-6926-453b-96b0-9ffa64ebce42'&&p.unit==='pqt'&&riceBagCost!==null
    ?'<br><small class="muted">Costo por bolsa: '+esc(pen(riceBagCost))+'</small>':''),
-  esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit)]));
+  esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit),...(canEdit?[warehouseControls(p)]:[])]));
  const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
  const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto del catálogo<select name="product" required><option value="">Selecciona el insumo que vas a registrar</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">Usa este formulario solo para insumos que controlas en almacén. El ingreso suma al saldo; el conteo registra la cantidad física.</p></section>':'';
  const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
@@ -267,7 +279,9 @@ function warehouse(){
  table(['Producto','Cantidad provisional','Estado'],opening.map(p=>[esc(p.name),'0','Por contar']))+'</section>':'';
  const stockCard='<section class="card"><h2>'+(admin?'Stock registrado':'Disponible en almacén')+'</h2><form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button>'+(stockSearch?'<button type="button" data-action="clear-stock-search">Ver todos</button>':'')+'</form>'+
  (items.length?catalog:visible.length?'<p>No hay productos que coincidan con la búsqueda.</p>':admin?'<p>Aún no hay stock registrado.</p>':'<p>No hay productos con stock disponible.</p>')+'</section>';
- return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form+pankoPanel()+openingCard+stockCard:stockCard+pankoPanel())+
+ const hidden=canEdit?(data.hiddenWarehouseItems||[]):[];
+ const hiddenCard=hidden.length?'<section class="card"><details><summary>Productos retirados de Almacén</summary>'+hidden.map(p=>'<p><strong>'+esc(p.name)+'</strong> · '+esc(p.unit)+'</p>'+warehouseEditForm(p,'restore','','Restaurar en Almacén')).join('')+'</details></section>':'';
+ return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form+pankoPanel()+openingCard+stockCard+hiddenCard:stockCard+pankoPanel())+
  (admin?'<h2>Entregas a pedidos aprobados</h2><p class="muted">Confirma solo lo que entregaste. El sistema descontará el stock y reducirá la cantidad para el proveedor. Hazlo antes de copiar el pedido.</p>'+
  (deliveries||empty('No hay líneas aprobadas con stock disponible para entregar.'))+'<section class="card"><h2>Últimos 50 movimientos</h2>'+moves+'</section>':'');
 }
@@ -899,6 +913,14 @@ document.addEventListener('submit',e=>{
    return;
   }
   if(role!=='Administrador')return;
+  if(form.dataset.warehouseEdit){
+   if(tab!=='warehouse'||data.canManageWarehouseItems!==true)return;
+   const action=form.dataset.warehouseEdit;
+   if(action==='archive'&&!confirm('¿Quitar este producto solo de Almacén? Se conservará su historial y podrás restaurarlo.'))return;
+   data=await rpc('compras_manage_warehouse_item',{p_action:action,p_product:form.dataset.id,p_value:values.get('value'),p_reason:values.get('reason'),p_request:crypto.randomUUID()});
+   if(action==='count')await refreshPanko();
+   flash(action==='archive'?'Producto retirado de Almacén.':action==='restore'?'Producto restaurado en Almacén.':'Cambio guardado en Almacén.');return;
+  }
   if(form.dataset.warehouse){
    const issue=form.dataset.warehouse==='issue';
    if(issue&&!confirm('¿Confirmar la entrega y descontar esta cantidad del almacén?'))return;
