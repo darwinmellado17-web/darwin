@@ -149,7 +149,7 @@ function alerts(){
  return '<h1>Alertas</h1>'+(items.some(a=>!a.readAt)?'<div class="actions" style="margin-bottom:14px">'+button('Marcar todas como leídas','alerts-read')+'</div>':'')+
  (items.map(a=>'<section class="card"><div class="row split"><h2>'+esc(a.title)+'</h2>'+(a.readAt?'':'<span class="pill warning">Nueva</span>')+'</div><p class="muted">'+esc(a.area)+' · '+time(a.at)+' · '+esc(a.orderId.slice(-6).toUpperCase())+'</p>'+button('Ver pedido','alert-open',a.id)+'</section>').join('')||empty('Aún no hay alertas para este acceso.'));
 }
-const tabMapAdmin = [['queue','Pedidos'],['supply','Proveedores'],['adminReceive','Recepciones'],['regularize','Por regularizar'],['warehouse','Almacén'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
+const tabMapAdmin = [['queue','Pedidos'],['supply','Texto WhatsApp'],['adminReceive','Recepciones'],['regularize','Por regularizar'],['warehouse','Almacén'],['history','Historial'],['dashboard','Dashboard'],['prices','Productos y precios'],['access','Accesos']];
 const reviewerRole='CONTROL';
 const isReviewer=()=>role===reviewerRole||role==='Revisión de recepciones';
 const initialTab=()=>role==='Administrador'?'queue':isReviewer()?'adminReceive':'new';
