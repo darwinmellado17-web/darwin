@@ -49,7 +49,19 @@ body[data-brand="bandejazos"] button.primary,body[data-brand="bandejazos"] nav b
 body[data-brand="bandejazos"] .total{color:#394900}
 body[data-brand="bandejazos"] button:hover{border-color:#657517}
 body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
-.catalog-links{margin:14px 0 0;gap:8px}.catalog-links a{color:inherit;background:#f5f0ea;border:1px solid #ded4c9;padding:7px 11px;border-radius:999px;text-decoration:none}.catalog-links a:hover{border-color:#8f243f}.catalog-section{scroll-margin-top:16px}.catalog-section h2{margin-bottom:8px}.catalog-section[hidden],.catalog-links a[hidden]{display:none}</style></head><body>
+.catalog-links{margin:14px 0 0;gap:8px}.catalog-links a{color:inherit;background:#f5f0ea;border:1px solid #ded4c9;padding:7px 11px;border-radius:999px;text-decoration:none}.catalog-links a:hover{border-color:#8f243f}.catalog-section{scroll-margin-top:16px}.catalog-section h2{margin-bottom:8px}.catalog-section[hidden],.catalog-links a[hidden]{display:none}
+/* Identificación de área: nombre y color. */
+[data-area-color="bandejazos-cocina"]{--area-bg:#157344;--area-fg:#fff}
+[data-area-color="bandejazos-barra"]{--area-bg:#ad1769;--area-fg:#fff}
+[data-area-color="bandejazos-salon"]{--area-bg:#83d4f6;--area-fg:#123247}
+[data-area-color="nina-cocina"]{--area-bg:#181818;--area-fg:#fff}
+[data-area-color="nina-barra"]{--area-bg:#d8b34f;--area-fg:#2f220b}
+[data-area-color="nina-salon"]{--area-bg:#f28c40;--area-fg:#301a0b}
+.area-label[data-area-color]{display:inline-block;max-width:100%;border-radius:8px;padding:.26rem .62rem;background:var(--area-bg);color:var(--area-fg);font-weight:700;overflow-wrap:anywhere}
+.card[data-area-color]{border-inline-start:5px solid var(--area-bg)}
+.order-title{margin:0;font-size:1.1rem;min-width:0}
+.order-subtitle{margin-top:8px}
+</style></head><body>
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script>
@@ -135,9 +147,16 @@ const isReviewer=()=>role===reviewerRole||role==='Revisión de recepciones';
 const initialTab=()=>role==='Administrador'?'queue':isReviewer()?'adminReceive':'new';
 const tabsForRole=()=>role==='Administrador'?tabMapAdmin:isReviewer()?[['adminReceive','Recepciones']]:tabMapArea;
 const tabMapArea = [['new','Nuevo pedido'],['mine','Mis pedidos'],['receive','Recepción'],['warehouse','Almacén']];
+const areaColors = new Set(["bandejazos-cocina","bandejazos-barra","bandejazos-salon","nina-cocina","nina-barra","nina-salon"]);
+function areaColorAttr(area){
+ const key=String(area??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().replace(/\s+/g,'-');
+ return areaColors.has(key)?' data-area-color="'+key+'"':'';
+}
+function areaLabel(area){return '<span class="area-label"'+areaColorAttr(area)+'>'+esc(area)+'</span>';}
+function orderCard(o){return '<section class="card"'+areaColorAttr(o.area)+'>';}
 function render(){
  document.body.dataset.brand=areas.find(a=>a.id===role)?.store.toLowerCase()||'general';
- session.innerHTML=role?'<div class="row"><span>'+esc(role)+'</span>'+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
+ session.innerHTML=role?'<div class="row">'+areaLabel(role)+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
  if(!role){
   app.innerHTML='<section class="card login"><h1>Ingresar</h1><p class="muted">Usa el correo asignado a tu acceso.</p><form id="login"><label>Correo<input type="email" name="email" autocomplete="username" required></label><label>Contraseña<input type="password" name="password" autocomplete="current-password"></label><div class="actions"><button class="primary" name="mode" value="login">Ingresar</button><button name="mode" value="register">Crear cuenta</button><button name="mode" value="reset">Recuperar contraseña</button></div></form>'+(notice?'<p role="status">'+esc(notice)+'</p>':'')+'</section>';
   return;
@@ -224,7 +243,7 @@ function warehouse(){
  const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
   const lines=o.lines.filter(l=>buyQuantity(l)>0&&stockOf(l.id)>0&&!l.events?.length&&data.products.some(p=>p.id===l.id&&p.unit===l.unit));
   if(!lines.length)return '';
-  return '<section class="card">'+summary(o)+table(['Producto','Pendiente de cubrir','Disponible','Entrega'],lines.map(l=>[esc(l.name),qty(buyQuantity(l))+' '+esc(l.unit),qty(stockOf(l.id))+' '+esc(l.unit),
+  return orderCard(o)+summary(o)+table(['Producto','Pendiente de cubrir','Disponible','Entrega'],lines.map(l=>[esc(l.name),qty(buyQuantity(l))+' '+esc(l.unit),qty(stockOf(l.id))+' '+esc(l.unit),
    '<form class="row" data-warehouse="issue" data-order="'+esc(o.id)+'" data-product="'+esc(l.id)+'"><label>Cantidad<input type="number" name="quantity" min="0.001" max="'+Math.min(stockOf(l.id),buyQuantity(l))+'" step="0.001" required></label><button>Confirmar entrega</button></form>']))+'</section>';
  }).join('');
  const moves=table(['Fecha','Producto','Movimiento','Motivo','Área'],(data.stockMovements||[]).map(m=>[time(m.at),esc(m.name),(m.delta>0?'+':'')+qty(m.delta)+' '+esc(m.unit),esc(m.reason),esc(m.area)||'—']));
@@ -257,15 +276,15 @@ const estimate=()=>chosen().reduce((s,p)=>s+(Number(draft[p.id].quantity)||0)*pr
 function review(){
  return '<h1>Revisar solicitud</h1><section class="card">'+table(['Cantidad','Insumo','Comentario','Importe'],chosen().map(p=>[qty(draft[p.id].quantity)+' '+esc(p.unit),esc(p.name),esc(draft[p.id].comment)||'—',pen(draft[p.id].quantity*price(p))]))+'<p class="total">Total estimado '+pen(estimate())+'</p><div class="actions">'+button('Volver y editar','tab','new')+button('Enviar pedido','send','',true)+'</div></section>';
 }
-function summary(o){return '<span id="order-'+esc(o.id)+'"></span>'+ '<div class="row split"><h2>'+esc(o.area)+'</h2><span class="pill">'+status(o)+'</span></div><p class="muted">'+time(o.at)+' · '+o.id.slice(-6).toUpperCase()+'</p>';}
+function summary(o){return '<span id="order-'+esc(o.id)+'"></span>'+ '<div class="row split"><h2 class="order-title">'+areaLabel(o.area)+'</h2><span class="pill">'+status(o)+'</span></div><p class="muted order-subtitle">'+time(o.at)+' · '+o.id.slice(-6).toUpperCase()+'</p>';}
 const empty=message=>'<section class="card"><p>'+message+'</p></section>';
 function mine(){
  const orders=ordersForArea().slice().reverse();
- return '<h1>Mis pedidos</h1>'+(orders.map(o=>'<section class="card">'+summary(o)+table(['Insumo','Solicitado','Compra aprobada','Recibido'],o.lines.map(l=>[esc(l.name),qty(l.requested)+' '+esc(l.unit),o.approvedAt?(l.approved?qty(l.approved)+' '+esc(l.unit):'No comprar'):'—',o.approvedAt?qty(l.received||0):'—']))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+(o.approvedAt?' · Aprobado '+pen(sum(o.lines,'approved')):'')+'</p></section>').join('')||empty('Todavía no hay solicitudes de esta área.'));
+ return '<h1>Mis pedidos</h1>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Compra aprobada','Recibido'],o.lines.map(l=>[esc(l.name),qty(l.requested)+' '+esc(l.unit),o.approvedAt?(l.approved?qty(l.approved)+' '+esc(l.unit):'No comprar'):'—',o.approvedAt?qty(l.received||0):'—']))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+(o.approvedAt?' · Aprobado '+pen(sum(o.lines,'approved')):'')+'</p></section>').join('')||empty('Todavía no hay solicitudes de esta área.'));
 }
 function queue(){
  const orders=data.orders.filter(o=>!o.approvedAt&&!o.cancelledAt).reverse();
- return '<div class="row split"><h1>Pedidos</h1>'+button('Ver textos para WhatsApp','tab','supply')+'</div><p class="muted">Solicitudes pendientes de aprobación de las seis áreas.</p>'+(orders.map(o=>'<section class="card">'+summary(o)+table(['Insumo','Solicitado','Comentario','Compra','No comprar'],o.lines.map(l=>{
+ return '<div class="row split"><h1>Pedidos</h1>'+button('Ver textos para WhatsApp','tab','supply')+'</div><p class="muted">Solicitudes pendientes de aprobación de las seis áreas.</p>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Comentario','Compra','No comprar'],o.lines.map(l=>{
   const a=approval[o.id]?.[l.id]||{};
   return [esc(l.name),qty(l.requested)+' '+esc(l.unit),esc(l.comment)||'—',inputNum('Aprobado '+l.name,a.amount??l.requested,'data-order="'+o.id+'" data-line="'+l.id+'" data-approve="amount"'),'<input type="checkbox" aria-label="No comprar '+esc(l.name)+'" data-approve="skip" data-order="'+o.id+'" data-line="'+l.id+'" '+(a.skip?'checked':'')+'>'];
  }))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+'</p>'+button('Aprobar pedido','approve',o.id,true)+button('Cancelar solicitud','cancel',o.id)+'</section>').join('')||empty('No hay solicitudes pendientes.'));
@@ -285,7 +304,7 @@ function receiptGoodText(pending,d,unit){
 }
 function receive(){
  const orders=ordersForArea().filter(o=>o.approvedAt&&o.lines.some(balance)).reverse();
- return '<h1>Recepción</h1>'+(orders.length?'<p class="muted">Anota solo cuánto llegó malogrado o no llegó. La cantidad conforme se calcula sola. Al enviar, se registran solo los insumos que llenaste. Si todo el pedido llegó conforme, usa el botón de abajo.</p>':'')+(orders.map(o=>'<section class="card">'+summary(o)+(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Por recibir','Malogrado','No llegó','Conforme (automático)','Comentario'],o.lines.filter(balance).map(l=>{
+ return '<h1>Recepción</h1>'+(orders.length?'<p class="muted">Anota solo cuánto llegó malogrado o no llegó. La cantidad conforme se calcula sola. Al enviar, se registran solo los insumos que llenaste. Si todo el pedido llegó conforme, usa el botón de abajo.</p>':'')+(orders.map(o=>orderCard(o)+summary(o)+(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Por recibir','Malogrado','No llegó','Conforme (automático)','Comentario'],o.lines.filter(balance).map(l=>{
   const d=receiptDraft[o.id]?.[l.id]||{};
   return [esc(l.name),qty(balance(l))+' '+esc(l.unit),...['bad','missing'].map(field=>inputNum((field==='bad'?'Cantidad malograda de ':'Cantidad que no llegó de ')+l.name,d[field],'data-order="'+esc(o.id)+'" data-line="'+esc(l.id)+'" data-receipt="'+field+'"')),'<span data-receipt-good data-pending="'+balance(l)+'" data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(receiptGoodText(balance(l),d,l.unit))+'</span>','<input aria-label="Comentario de recepción" data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="comment" value="'+esc(d.comment)+'">'];
  }))+'<div class="actions" style="margin-top:12px">'+button('Enviar recepción al administrador','receive',o.id,true)+button(waitingForDelivery(o)?'Llegó todo lo pendiente':'Llegó todo conforme','receive-all',o.id)+
@@ -305,7 +324,7 @@ function adminReceive(){
  function card(o){
   const events=o.lines.flatMap(l=>(l.events||[]).filter(e=>typeof e.good==='number'||e.kind==='Cierre por acuerdo'||e.kind==='Cierre por descuento'||e.kind==='Cierre sin entrega').map(e=>({e,l}))).sort((a,b)=>b.e.at.localeCompare(a.e.at));
   const details=events.map(({e,l})=>'<li>'+time(e.at)+' · '+esc(l.name)+' · '+esc(e.kind)+(typeof e.good==='number'?' · Conforme '+qty(e.good)+' · Deteriorado '+qty(e.bad||0)+' · Faltante '+qty(e.missing||0):'')+(e.note?' · '+esc(e.note):'')+'</li>').join('');
-  return '<section class="card">'+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
+  return orderCard(o)+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
    (waitingForDelivery(o)?'<p class="notice">El área avisó que la entrega pendiente no llegó.</p>':'')+
    (details?'<details'+(waitingForDelivery(o)?' open':'')+'><summary>Detalle enviado por el área</summary><ul>'+details+'</ul></details>':'<p class="muted">El área aún debe enviar su recepción.</p>')+
    (o.finalReceipt?'<p class="total">Conformidad final registrada por '+esc(o.finalReceipt.by)+' · '+time(o.finalReceipt.at)+'</p>':
@@ -369,7 +388,7 @@ function history(){
  const filter=filters.historyDate||'';
  const orders=data.orders.filter(o=>!filter||day(o.at)===filter).reverse();
  return '<div class="row split"><h1>Historial</h1>'+button('Exportar a Excel','export','',true)+(data.orders.length?button('Limpiar historial de pruebas','clear-test-orders'):'')+'</div><section class="card"><label>Fecha de solicitud<input type="date" id="historyDate" value="'+esc(filter)+'"></label></section>'+
- (orders.map(o=>'<section class="card">'+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
+ (orders.map(o=>orderCard(o)+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
  (o.finalReceipt?'<p class="muted">Conformidad final · '+time(o.finalReceipt.at)+'</p>':'')+'</section>').join('')||empty('No hay pedidos para mostrar.'));
 }
 const periods={daily:'Diario',weekly:'Semanal',fortnight:'Quincenal',monthly:'Mensual'};
@@ -484,7 +503,7 @@ function prices(){
  entries.map(([name,products],i)=>'<section class="card catalog-section" data-price-section id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),price(p)==null?'Pendiente de precio':pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
 }
 function access(){
- const accountCard=(id,email,description='')=>'<section class="card"><h2>'+esc(id)+'</h2>'+(description?'<p class="muted">'+description+'</p>':'')+
+ const accountCard=(id,email,description='')=>'<section class="card"'+areaColorAttr(id)+'><h2>'+areaLabel(id)+'</h2>'+(description?'<p class="muted">'+description+'</p>':'')+
  '<form class="row" data-member="'+esc(id)+'"><label>Correo de acceso<input name="email" type="email" required value="'+esc(email)+'"></label><button>Guardar</button>'+
  (email?button('Eliminar acceso','remove-access',id):'')+'</form></section>';
  return '<h1>Accesos</h1><p>Asigna un correo a cada acceso de la app.</p><div class="grid">'+
