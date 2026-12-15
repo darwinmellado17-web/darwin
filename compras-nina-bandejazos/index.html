@@ -315,7 +315,7 @@ function summary(o){return '<span id="order-'+esc(o.id)+'"></span>'+ '<div class
 const empty=message=>'<section class="card"><p>'+message+'</p></section>';
 function mine(){
  const orders=ordersForArea().slice().reverse();
- return '<h1>Mis pedidos</h1>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Compra aprobada','Recibido'],o.lines.map(l=>[esc(l.name),qty(l.requested)+' '+esc(l.unit),o.approvedAt?(l.approved?qty(l.approved)+' '+esc(l.unit):'No comprar'):'—',o.approvedAt?qty(l.received||0):'—']))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+(o.approvedAt?' · Aprobado '+pen(sum(o.lines,'approved')):'')+'</p>'+(openReceipt(o)&&o.lines.some(balance)?button('Abrir checklist','open-checklist',o.id):'')+'</section>').join('')||empty('Todavía no hay solicitudes de esta área.'));
+ return '<h1>Mis pedidos</h1>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Compra aprobada','Recibido'],o.lines.map(l=>[esc(l.name),qty(l.requested)+' '+esc(l.unit),o.approvedAt?(l.approved?qty(l.approved)+' '+esc(l.unit):'No comprar'):'—',o.approvedAt?qty(l.received||0):'—']))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+(o.approvedAt?' · Aprobado '+pen(sum(o.lines,'approved')):'')+'</p>'+(openReceipt(o)&&o.lines.some(balance)?button('Abrir checklist','open-checklist',o.id):'')+recoverButton(o)+'</section>').join('')||empty('Todavía no hay solicitudes de esta área.'));
 }
 function queue(){
  const orders=data.orders.filter(o=>!o.approvedAt&&!o.cancelledAt).reverse();
@@ -337,13 +337,14 @@ function receiptGoodText(pending,d,unit){
  const r=receiptExceptions(pending,d);
  return r?(r.invalid?'Revisa cantidades':qty(r.good)+' '+unit):'—';
 }
+const recoverButton=o=>o.recoverableReceipt&&ownOpenReceipt(o)?button('Recuperar recepción','recover-receipt',o.id):'';
 function receive(){
- const orders=ordersForArea().filter(o=>o.approvedAt&&o.lines.some(balance)).reverse();
- return '<h1>Recepción</h1>'+(orders.length?'<p class="muted">Anota solo cuánto llegó malogrado o no llegó. La cantidad conforme se calcula sola. Al enviar, se registran solo los insumos que llenaste. Si todo el pedido llegó conforme, usa el botón de abajo.</p>':'')+(orders.map(o=>orderCard(o)+summary(o)+(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Por recibir','Malogrado','No llegó','Conforme (automático)','Comentario'],o.lines.filter(balance).map(l=>{
+ const orders=ordersForArea().filter(o=>openReceipt(o)&&(o.lines.some(balance)||o.recoverableReceipt)).reverse();
+ return '<h1>Recepción</h1>'+(orders.length?'<p class="muted">Anota solo cuánto llegó malogrado o no llegó. La cantidad conforme se calcula sola. Al enviar, se registran solo los insumos que llenaste. Si todo el pedido llegó conforme, usa el botón de abajo.</p>':'')+(orders.map(o=>orderCard(o)+summary(o)+(recoverButton(o)?'<div class="actions">'+recoverButton(o)+'</div>':'')+(!o.lines.some(balance)?'<p>Recepción enviada. Puedes recuperarla si necesitas corregirla antes del cierre.</p></section>':(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Por recibir','Malogrado','No llegó','Conforme (automático)','Comentario'],o.lines.filter(balance).map(l=>{
   const d=receiptDraft[o.id]?.[l.id]||{};
   return [esc(l.name),qty(balance(l))+' '+esc(l.unit),...['bad','missing'].map(field=>inputNum((field==='bad'?'Cantidad malograda de ':'Cantidad que no llegó de ')+l.name,d[field],'data-order="'+esc(o.id)+'" data-line="'+esc(l.id)+'" data-receipt="'+field+'"')),'<span data-receipt-good data-pending="'+balance(l)+'" data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(receiptGoodText(balance(l),d,l.unit))+'</span>','<input aria-label="Comentario de recepción" data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="comment" value="'+esc(d.comment)+'">'];
  }))+'<div class="actions" style="margin-top:12px">'+button('Enviar recepción al administrador','receive',o.id,true)+button(waitingForDelivery(o)?'Llegó todo lo pendiente':'Llegó todo conforme','receive-all',o.id)+
- (waitingForDelivery(o)?'':button(o.lines.some(l=>l.received>0)?'No llegó lo pendiente':'No llegó el pedido','missing',o.id))+'</div></section>').join('')||empty('No hay pedidos pendientes de recepción.'));
+ (waitingForDelivery(o)?'':button(o.lines.some(l=>l.received>0)?'No llegó lo pendiente':'No llegó el pedido','missing',o.id))+'</div></section>')).join('')||empty('No hay pedidos pendientes de recepción.'));
 }
 const openReceipt=o=>Boolean(o.approvedAt&&!o.finalReceipt&&!o.cancelledAt);
 const ownOpenReceipt=o=>Boolean(area()&&o?.area===role&&openReceipt(o));
@@ -835,6 +836,19 @@ document.addEventListener('click',e=>{
    await write('archive',{id});flash('Producto retirado del catálogo.');
   }
   if(['receive','receive-all','missing'].includes(action)&&!admin&&o?.area===role&&o.approvedAt)await registerReceipt(o,action);
+  if(action==='recover-receipt'&&ownOpenReceipt(o)&&o.recoverableReceipt){
+   if(!confirm('¿Recuperar la última recepción enviada? Corrígela y vuelve a enviarla.'))return;
+   const sent=o.recoverableReceipt;
+   await write('recover-receipt',{id:o.id,receipt:sent.id});
+   const updated=orderBy(o.id);
+   receiptDraft[o.id]={};checklistDraft[o.id]={};
+   for(const l of updated?.lines||[]){
+    const line=sent.lines[l.id],pending=balance(l);
+    if(line&&pending>0&&Math.abs(Number(line.good)+Number(line.bad)+Number(line.missing)-pending)<0.0001)
+     receiptDraft[o.id][l.id]={bad:line.bad,missing:line.missing,comment:line.comment||''};
+   }
+   focusedOrder=o.id;tab='receive';flash('Recepción recuperada. Revisa las cantidades y vuelve a enviarla.');return;
+  }
   if(action==='open-checklist'&&ownOpenReceipt(o)&&o.lines.some(balance)){focusedOrder=o.id;next('checklist');return;}
   if(action==='save-checklist'&&tab==='checklist'&&ownOpenReceipt(o)){
    const items={};
