@@ -243,9 +243,15 @@ function pankoPanel(){
 }
 function warehouse(){
  const admin=role==='Administrador';
- const registered=data.products.filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
+ const registered=(data.warehouseProducts||data.products).filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
  const items=registered.filter(p=>norm(p.name).includes(norm(stockSearch)));
- const catalog=table(['Producto','Sección','Stock compartido'],items.map(p=>[esc(p.name),esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit)]));
+ const riceSack=data.products.find(p=>p.id==='38959742-8f2d-4cb1-a237-b22e81831335'&&p.unit==='saco');
+ const riceSackCost=Number(riceSack?price(riceSack):NaN);
+ const riceBagCost=riceSackCost>0?riceSackCost/45*5:null;
+ const catalog=table(['Producto','Sección','Stock compartido'],items.map(p=>[
+  esc(p.name)+(p.id==='c41b62c4-6926-453b-96b0-9ffa64ebce42'&&p.unit==='pqt'&&riceBagCost!==null
+   ?'<br><small class="muted">Costo por bolsa: '+esc(pen(riceBagCost))+'</small>':''),
+  esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit)]));
  const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
  const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto del catálogo<select name="product" required><option value="">Selecciona el insumo que vas a registrar</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">Usa este formulario solo para insumos que controlas en almacén. El ingreso suma al saldo; el conteo registra la cantidad física.</p></section>':'';
  const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
