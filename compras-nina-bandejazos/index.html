@@ -217,29 +217,35 @@ function groupedCatalog(products=data.products){
 const stockOf=id=>data.stock?.[id]??0;
 const buyQuantity=line=>Math.max(0,Math.round(((line.approved||0)-(line.fromStock||0))*1000)/1000);
 let stockSearch='';
-const pankoStockId='d2f0950e-8a01-4cb9-bbd1-5d3eca071e60';
-const pankoKitchen=()=>role==='NINA COCINA'||role==='BANDEJAZOS COCINA';
-const pankoAccess=()=>role==='Administrador'||pankoKitchen();
-let pankoRows=null,pankoLoadError=false,pankoRequestKey='',pankoRequestQuantity=null;
-async function refreshPanko(){
- pankoRows=null;pankoLoadError=false;
- if(!pankoAccess())return;
- try{pankoRows=await rpc('compras_retiro_panko',{p_action:'list'});}catch(e){pankoLoadError=true;}
+const withdrawalKitchen=()=>role==='NINA COCINA'||role==='BANDEJAZOS COCINA';
+const withdrawalAccess=()=>role==='Administrador'||withdrawalKitchen();
+const divisibleUnit=unit=>['kg','g','l','ml','litro','litros'].includes(String(unit).toLowerCase());
+const withdrawalUnit=p=>p.id==='c41b62c4-6926-453b-96b0-9ffa64ebce42'?'bolsas de 5 kg':p.unit;
+let withdrawalRows=null,withdrawalLoadError=false,withdrawalRequestKey='',withdrawalSignature='';
+async function refreshWithdrawals(){
+ withdrawalRows=null;withdrawalLoadError=false;
+ if(!withdrawalAccess())return;
+ try{withdrawalRows=await rpc('compras_retiro_almacen',{p_action:'list'});}catch(e){withdrawalLoadError=true;}
 }
-function pankoPanel(){
- if(!pankoAccess())return '';
- const available=Number(stockOf(pankoStockId));
- const opening='<section class="card"><h2>Retiros de panko</h2><p>Disponible: <strong>'+qty(available)+' kg</strong>. No se envía a Proveedores.</p>';
- if(pankoLoadError)return opening+'<p>No se pudo cargar el piloto. Usa Actualizar para volver a intentar.</p></section>';
- if(!pankoRows)return opening+'<p>Cargando retiros…</p></section>';
- const form=pankoKitchen()&&available>0?'<form class="row" data-panko="request"><label>Kilos a retirar<input name="quantity" type="number" inputmode="decimal" min="0.001" max="'+available+'" step="0.001" required></label><button class="primary">Solicitar retiro</button></form><p class="muted">El stock se descuenta cuando Administración confirma la entrega.</p>':'';
- const rows=pankoRows.map(x=>{
-  const delivered=x.decided_at?(Number(x.delivered)===0?'No entregado':qty(x.delivered)+' kg entregados'):'Pendiente';
-  const max=Math.min(available,Number(x.requested));
-  const action=role==='Administrador'&&!x.decided_at?'<form class="row" data-panko="confirm" data-id="'+esc(x.id)+'"><label>Kilos entregados<input name="quantity" type="number" inputmode="decimal" min="0" max="'+max+'" step="0.001" required></label><button>Confirmar</button></form><small>Usa 0 si no hubo entrega.</small>':'';
-  return [esc(x.area),time(x.requested_at),qty(x.requested)+' kg',delivered,action];
- });
- return opening+form+(rows.length?table(['Cocina','Fecha','Solicitado','Estado','Entrega'],rows):'<p>No hay retiros registrados.</p>')+'</section>';
+function withdrawalsPanel(items){
+ if(!withdrawalAccess())return '';
+ const opening='<section class="card"><h2>Retiros de Almacén</h2><p>Para lo que ya tenemos en stock. No se envía nada al proveedor.</p>';
+ if(withdrawalLoadError)return opening+'<p>No se pudieron cargar los retiros. Pulsa Actualizar.</p></section>';
+ if(!withdrawalRows)return opening+'<p>Cargando retiros…</p></section>';
+ const products=items.filter(p=>Number(stockOf(p.id))>0&&(divisibleUnit(p.unit)||Number(stockOf(p.id))>=1));
+ const options=products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' · '+qty(stockOf(p.id))+' '+esc(withdrawalUnit(p))+' disponibles</option>').join('');
+ const form=withdrawalKitchen()?(options?'<form class="row" data-withdrawal="request"><label>Producto<select name="product" required><option value="">Elige qué quieres retirar</option>'+options+'</select></label><label>Cantidad a retirar<input name="quantity" type="number" inputmode="decimal" min="0.001" step="0.001" required></label><button class="primary">Solicitar retiro</button></form><p class="muted">El stock se descuenta solo después de confirmar la entrega.</p>':'<p>No hay productos disponibles para solicitar.</p>'):'';
+ const rows=withdrawalRows.map(x=>{
+  const unit=withdrawalUnit({id:x.product_id,unit:x.unit});
+  const shown=q=>qty(q)+' '+esc(unit);
+  const available=Number(stockOf(x.product_id));
+  const max=Math.min(Number(x.requested),divisibleUnit(x.unit)?available:Math.floor(available));
+  const delivery=x.decided_at?(Number(x.delivered)===0?'No entregado':shown(x.delivered)+' entregados'):'Pendiente';
+  const action=role==='Administrador'&&!x.decided_at?'<form class="row" data-withdrawal="confirm" data-id="'+esc(x.id)+'" data-legacy="'+(x.legacy?'1':'0')+'"><label>Cantidad entregada ('+esc(unit)+')<input name="quantity" type="number" inputmode="'+(divisibleUnit(x.unit)?'decimal':'numeric')+'" min="0" max="'+esc(max)+'" step="'+(divisibleUnit(x.unit)?'0.001':'1')+'" required></label><button>Confirmar</button></form><small>Usa 0 si no hubo entrega.</small>':'';
+  return '<article class="card"><strong>'+esc(x.name)+'</strong><p>'+esc(x.area)+' · '+time(x.requested_at)+'</p><p>Solicitó: '+shown(x.requested)+' · '+delivery+'</p>'+
+   (x.balance_after==null?'':'<p>Saldo al confirmar: '+shown(x.balance_after)+'</p>')+'<p>Saldo actual: <strong>'+shown(available)+'</strong></p>'+action+'</article>';
+ }).join('');
+ return opening+form+'<h3>Historial de retiros</h3>'+ (rows||'<p>No hay retiros registrados.</p>')+'</section>';
 }
 function warehouseEditForm(p,action,field,button){
  return '<form class="row" data-warehouse-edit="'+action+'" data-id="'+esc(p.id)+'">'+field+
@@ -281,7 +287,7 @@ function warehouse(){
  (items.length?catalog:visible.length?'<p>No hay productos que coincidan con la búsqueda.</p>':admin?'<p>Aún no hay stock registrado.</p>':'<p>No hay productos con stock disponible.</p>')+'</section>';
  const hidden=canEdit?(data.hiddenWarehouseItems||[]):[];
  const hiddenCard=hidden.length?'<section class="card"><details><summary>Productos retirados de Almacén</summary>'+hidden.map(p=>'<p><strong>'+esc(p.name)+'</strong> · '+esc(p.unit)+'</p>'+warehouseEditForm(p,'restore','','Restaurar en Almacén')).join('')+'</details></section>':'';
- return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?form+pankoPanel()+openingCard+stockCard+hiddenCard:stockCard+pankoPanel())+
+ return '<h1>Almacén compartido</h1><p class="muted">Stock disponible para NINA y BANDEJAZOS.</p>'+(admin?withdrawalsPanel(visible)+form+openingCard+stockCard+hiddenCard:withdrawalsPanel(visible)+stockCard)+
  (admin?'<h2>Entregas a pedidos aprobados</h2><p class="muted">Confirma solo lo que entregaste. El sistema descontará el stock y reducirá la cantidad para el proveedor. Hazlo antes de copiar el pedido.</p>'+
  (deliveries||empty('No hay líneas aprobadas con stock disponible para entregar.'))+'<section class="card"><h2>Últimos 50 movimientos</h2>'+moves+'</section>':'');
 }
@@ -743,6 +749,17 @@ document.addEventListener('input',e=>{
  if(t.id==='search'){catalogSearch=t.value;applyCatalogFilters();}
 });
 document.addEventListener('change',e=>{
+ const selection=e.target;
+ if(selection.matches('form[data-withdrawal="request"] select[name="product"]')){
+  const product=(data.warehouseProducts||[]).find(p=>p.id===selection.value);
+  if(product){
+   const amount=selection.form.elements.quantity, decimal=divisibleUnit(product.unit);
+   amount.min=amount.step=decimal?'0.001':'1';
+   amount.max=decimal?stockOf(product.id):Math.floor(stockOf(product.id));
+   amount.inputMode=decimal?'decimal':'numeric';
+  }
+  return;
+ }
  if(e.target.id==='catalogGroup'){catalogGroup=e.target.value;applyCatalogFilters();}
  if(['supplyDate','historyDate','dashDate','dashPeriod','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
 });
@@ -781,7 +798,7 @@ document.addEventListener('click',e=>{
    role='';data=emptyData();draft={};approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
-  if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshPanko();flash('Datos actualizados desde Supabase.');return;}
+  if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshWithdrawals();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
   const admin=role==='Administrador',o=orderBy(id);
   if(action==='alerts'){await refresh();next('alerts');return;}
@@ -797,7 +814,7 @@ document.addEventListener('click',e=>{
    else next(matching.target);
    return;
   }
-  if(action==='tab'){if(tabsForRole().some(([t])=>t===id)){if(id==='warehouse'){stockSearch='';await refresh();await refreshPanko();}next(id);}return;}
+  if(action==='tab'){if(tabsForRole().some(([t])=>t===id)){if(id==='warehouse'){stockSearch='';await refresh();await refreshWithdrawals();}next(id);}return;}
   if(action==='review'&&!admin){
    if(!chosen().length||chosen().some(p=>!Number.isFinite(Number(draft[p.id].quantity))||Number(draft[p.id].quantity)<=0))return flash('Marca productos e ingresa cantidades mayores que cero.');
    next('review');
@@ -899,16 +916,24 @@ document.addEventListener('submit',e=>{
    const {error}=await db.auth.updateUser({password:values.get('password')});if(error)throw error;
    tab=initialTab();flash('Contraseña actualizada.');return;
   }
-  if(form.dataset.panko&&tab==='warehouse'&&pankoAccess()){
-   const submit=form.dataset.panko==='request';
+  if(form.dataset.withdrawal&&tab==='warehouse'&&withdrawalAccess()){
+   const submit=form.dataset.withdrawal==='request';
    const quantity=Number(values.get('quantity'));
-   if(!submit&&!confirm(quantity===0?'¿Cerrar este retiro sin entrega?':'¿Confirmar la entrega de '+qty(quantity)+' kg?'))return;
-   if(submit&&(!pankoRequestKey||pankoRequestQuantity!==quantity)){
-    pankoRequestKey=crypto.randomUUID();pankoRequestQuantity=quantity;
+   if(submit){
+    const product=values.get('product'),signature=role+':'+product+':'+quantity;
+    if(!withdrawalRequestKey||withdrawalSignature!==signature){
+     withdrawalRequestKey=crypto.randomUUID();withdrawalSignature=signature;
+    }
+    withdrawalRows=await rpc('compras_retiro_almacen',{p_action:'request',p_id:withdrawalRequestKey,p_product:product,p_quantity:quantity});
+    withdrawalRequestKey='';withdrawalSignature='';
+   }else{
+    if(!confirm(quantity===0?'¿Cerrar este retiro sin entrega?':'¿Confirmar la cantidad entregada?'))return;
+    if(form.dataset.legacy==='1'){
+     await rpc('compras_retiro_panko',{p_action:'confirm',p_id:form.dataset.id,p_quantity:quantity});
+     await refreshWithdrawals();
+    }else withdrawalRows=await rpc('compras_retiro_almacen',{p_action:'confirm',p_id:form.dataset.id,p_quantity:quantity});
+    await refresh();
    }
-   pankoRows=await rpc('compras_retiro_panko',{p_action:submit?'request':'confirm',p_id:submit?pankoRequestKey:form.dataset.id,p_quantity:quantity});
-   if(submit){pankoRequestKey='';pankoRequestQuantity=null;}
-   if(!submit)await refresh();
    flash(submit?'Retiro solicitado. Aún no se descontó stock.':quantity===0?'Retiro cerrado sin entrega.':'Entrega registrada. Stock actualizado.');
    return;
   }
@@ -918,7 +943,7 @@ document.addEventListener('submit',e=>{
    const action=form.dataset.warehouseEdit;
    if(action==='archive'&&!confirm('¿Quitar este producto solo de Almacén? Se conservará su historial y podrás restaurarlo.'))return;
    data=await rpc('compras_manage_warehouse_item',{p_action:action,p_product:form.dataset.id,p_value:values.get('value'),p_reason:values.get('reason'),p_request:crypto.randomUUID()});
-   if(action==='count')await refreshPanko();
+   if(action==='count')await refreshWithdrawals();
    flash(action==='archive'?'Producto retirado de Almacén.':action==='restore'?'Producto restaurado en Almacén.':'Cambio guardado en Almacén.');return;
   }
   if(form.dataset.warehouse){
