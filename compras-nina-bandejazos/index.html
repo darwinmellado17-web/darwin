@@ -243,7 +243,7 @@ function pankoPanel(){
 }
 function warehouse(){
  const admin=role==='Administrador';
- const registered=data.products.filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
+ const registered=(data.warehouseProducts||data.products).filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
  const items=registered.filter(p=>norm(p.name).includes(norm(stockSearch)));
  const catalog=table(['Producto','Sección','Stock compartido'],items.map(p=>[esc(p.name),esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit)]));
  const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
