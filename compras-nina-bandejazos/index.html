@@ -68,6 +68,7 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 .check-qty{font-variant-numeric:tabular-nums}
 .reg-line{padding:12px 0;border-top:1px solid #e5dcd2}
 .reg-line form{margin:10px 0 0}
+.missing-check{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;width:max-content;max-width:100%;font-weight:650}.missing-check input{width:20px;height:20px;margin:0;accent-color:#8f243f;flex:none}
 </style></head><body>
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
@@ -325,6 +326,14 @@ function queue(){
  }))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+'</p>'+button('Aprobar pedido','approve',o.id,true)+button('Cancelar solicitud','cancel',o.id)+'</section>').join('')||empty('No hay solicitudes pendientes.'));
 }
 function receiptExceptions(pending,d){
+ if(d.goodAll)return d.goodAll===pending?{good:pending,bad:0,missing:0}:{invalid:true};
+ if((d.actual??'')!==''){
+  const actual=Number(d.actual),bad=Number(d.bad||0),milli=n=>Math.round(n*1000);
+  if(![actual,bad].every(n=>Number.isFinite(n)&&n>=0&&milli(n)/1000===n)||bad>actual||bad>pending)return {invalid:true};
+  const credited=Math.min(milli(actual),milli(pending));
+  return {good:(credited-milli(bad))/1000,bad,missing:(milli(pending)-credited)/1000,excess:Math.max(0,milli(actual)-milli(pending))/1000,actual};
+ }
+ if(d.missingAll)return d.missingAll===pending?{good:0,bad:0,missing:pending}:{invalid:true};
  if((d.bad??'')===''&&(d.missing??'')==='')return null;
  const toMilli=n=>Math.round(n*1000);
  const bad=Number(d.bad||0),missing=Number(d.missing||0);
@@ -335,14 +344,24 @@ function receiptExceptions(pending,d){
 }
 function receiptGoodText(pending,d,unit){
  const r=receiptExceptions(pending,d);
- return r?(r.invalid?'Revisa cantidades':qty(r.good)+' '+unit):'—';
+ return r?(r.invalid?'Revisa cantidades':qty(r.good)+' '+unit+(r.excess?' · '+qty(r.excess)+' '+unit+' de más':'')):'—';
+}
+function receiptComment(amount,unit,comment=''){
+ if(!amount.excess)return comment;
+ return 'Excedente por revisar: '+qty(amount.excess)+' '+unit+' (llegaron '+qty(amount.actual)+' '+unit+' en total).'+(comment?' '+comment:'');
 }
 const recoverButton=o=>o.recoverableReceipt&&ownOpenReceipt(o)?button('Recuperar recepción','recover-receipt',o.id):'';
 function receive(){
  const orders=ordersForArea().filter(o=>openReceipt(o)&&(o.lines.some(balance)||o.recoverableReceipt)).reverse();
- return '<h1>Recepción</h1>'+(orders.length?'<p class="muted">Anota solo cuánto llegó malogrado o no llegó. La cantidad conforme se calcula sola. Al enviar, se registran solo los insumos que llenaste. Si todo el pedido llegó conforme, usa el botón de abajo.</p>':'')+(orders.map(o=>orderCard(o)+summary(o)+(recoverButton(o)?'<div class="actions">'+recoverButton(o)+'</div>':'')+(!o.lines.some(balance)?'<p>Recepción enviada. Puedes recuperarla si necesitas corregirla antes del cierre.</p></section>':(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Por recibir','Malogrado','No llegó','Conforme (automático)','Comentario'],o.lines.filter(balance).map(l=>{
+ return '<h1>Recepción</h1>'+(orders.length?'<p class="muted">Marca «Llegó completo» o «No llegó». Escribe cuánto llegó solo si hubo una diferencia. Al enviar, se registran solo los insumos que marcaste o llenaste. Si todo el pedido llegó conforme, usa el botón de abajo.</p>':'')+(orders.map(o=>orderCard(o)+summary(o)+(recoverButton(o)?'<div class="actions">'+recoverButton(o)+'</div>':'')+(!o.lines.some(balance)?'<p>Recepción enviada. Puedes recuperarla si necesitas corregirla antes del cierre.</p></section>':(waitingForDelivery(o)?'<p class="notice">Aviso enviado al administrador. Registra la entrega cuando llegue lo pendiente.</p>':'')+table(['Insumo','Por recibir','Recepción','Malogrado','Conforme (automático)','Comentario'],o.lines.filter(balance).map(l=>{
   const d=receiptDraft[o.id]?.[l.id]||{};
-  return [esc(l.name),qty(balance(l))+' '+esc(l.unit),...['bad','missing'].map(field=>inputNum((field==='bad'?'Cantidad malograda de ':'Cantidad que no llegó de ')+l.name,d[field],'data-order="'+esc(o.id)+'" data-line="'+esc(l.id)+'" data-receipt="'+field+'"')),'<span data-receipt-good data-pending="'+balance(l)+'" data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(receiptGoodText(balance(l),d,l.unit))+'</span>','<input aria-label="Comentario de recepción" data-order="'+o.id+'" data-line="'+l.id+'" data-receipt="comment" value="'+esc(d.comment)+'">'];
+  const pending=balance(l),locked=d.missingAll===pending||d.goodAll===pending,attrs=' data-order="'+esc(o.id)+'" data-line="'+esc(l.id)+'" ';
+  return [esc(l.name),qty(pending)+' '+esc(l.unit),
+   '<div>'+[['goodAll','Llegó completo'],['missingAll','No llegó']].map(([key,label])=>'<label class="missing-check"><input type="checkbox" aria-label="'+label+': '+esc(l.name)+'"'+attrs+'data-receipt="'+key+'"'+(d[key]===pending?' checked':'')+'>'+label+'</label>').join('')+
+   '<div data-missing-amount'+(locked?' hidden':'')+'><label>Cantidad que llegó'+inputNum('Cantidad que llegó de '+l.name,d.actual,attrs+'data-receipt="actual" inputmode="decimal"'+(locked?' disabled':''))+'</label></div></div>',
+   inputNum('Cantidad malograda de '+l.name,d.bad,attrs+'data-receipt="bad" inputmode="decimal"'+(locked?' disabled':'')),
+   '<span data-receipt-good data-pending="'+pending+'" data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(receiptGoodText(pending,d,l.unit))+'</span>',
+   '<input aria-label="Comentario de recepción"'+attrs+'data-receipt="comment" value="'+esc(d.comment)+'">'];
  }))+'<div class="actions" style="margin-top:12px">'+button('Enviar recepción al administrador','receive',o.id,true)+button(waitingForDelivery(o)?'Llegó todo lo pendiente':'Llegó todo conforme','receive-all',o.id)+
  (waitingForDelivery(o)?'':button(o.lines.some(l=>l.received>0)?'No llegó lo pendiente':'No llegó el pedido','missing',o.id))+'</div></section>')).join('')||empty('No hay pedidos pendientes de recepción.'));
 }
@@ -356,21 +375,22 @@ function checklistAmounts(pending,entry){
  if(entry.state==='good')return {good:pending,bad:0};
  if(entry.state==='missing')return {good:0,bad:0};
  if(entry.state!=='partial')return {invalid:true};
- if(!(Number(entry.bad||0)>0||Number(entry.missing||0)>0))return {invalid:true};
- return receiptExceptions(pending,{bad:entry.bad??'',missing:entry.missing??''});
+ if((entry.actual??'')===''&&!(Number(entry.bad||0)>0))return {invalid:true};
+ return receiptExceptions(pending,entry);
 }
 function checklist(){
  if(!area())return empty('Este checklist es para el área que hizo el pedido.');
  const orders=ordersForArea().filter(o=>openReceipt(o)&&o.lines.some(balance)).slice().reverse();
- return '<h1>Checklist de recepción</h1><p class="muted">Marca solo lo que revisaste. Lo que falte o llegue malogrado aparecerá en Por regularizar. Lo que dejes sin marcar no se registra.</p>'+
+ return '<h1>Checklist de recepción</h1><p class="muted">Marca «Llegó completo» o «No llegó». Si llegó de más, de menos o malogrado, usa «Llegó con diferencia». Al guardar, los faltantes aparecerán en Por regularizar. Lo que dejes sin marcar no se registra.</p>'+
  (orders.map(o=>orderCard(o)+summary(o)+o.lines.filter(balance).map(l=>{
   const pending=balance(l),saved=checklistDraft[o.id]?.[l.id],d=saved?.expected===pending?saved:{};
   const attrs=' data-check-order="'+esc(o.id)+'" data-check-line="'+esc(l.id)+'" data-check-pending="'+pending+'"';
   return '<fieldset class="check-line"><legend>'+esc(l.name)+'</legend><p class="muted check-qty">Por recibir: '+qty(pending)+' '+esc(l.unit)+'</p>'+
+   [['good','Llegó completo'],['missing','No llegó']].map(([key,label])=>'<label class="missing-check"><input type="checkbox" aria-label="'+label+': '+esc(l.name)+'"'+attrs+' data-check-field="'+key+'Quick"'+(d.state===key?' checked':'')+'>'+label+'</label>').join('')+
    '<label>¿Qué llegó?<select aria-label="Recepción: '+esc(l.name)+'"'+attrs+' data-check-field="state">'+
-   [['','Sin revisar'],['good','Llegó conforme'],['missing','No llegó'],['partial','Llegó incompleto o malogrado']].map(([id,label])=>'<option value="'+id+'"'+(d.state===id?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
+   [['','Sin revisar'],['good','Llegó completo'],['missing','No llegó'],['partial','Llegó con diferencia']].map(([id,label])=>'<option value="'+id+'"'+(d.state===id?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'+
    '<div class="check-partial" data-check-partial'+(d.state==='partial'?'':' hidden')+'><div class="row">'+
-   ['missing','bad'].map(k=>'<label>'+(k==='bad'?'Malogrado':'No llegó')+inputNum((k==='bad'?'Malogrado ':'No llegó ')+l.name,d[k],attrs+' data-check-field="'+k+'" inputmode="decimal" max="'+pending+'"')).join('')+
+   ['actual','bad'].map(k=>{const label=k==='bad'?'Malogrado':'Cantidad que llegó';return '<label>'+label+inputNum(label+': '+l.name,d[k],attrs+' data-check-field="'+k+'" inputmode="decimal"')+'</label>';}).join('')+
    '</div><p class="muted">Conforme: <span data-check-good data-unit="'+esc(l.unit)+'" aria-live="polite">'+esc(receiptGoodText(pending,d,l.unit))+'</span></p></div></fieldset>';
  }).join('')+button('Guardar checklist','save-checklist',o.id,true)+'</section>').join('')||empty('No hay pedidos aprobados pendientes de recepción.'));
 }
@@ -402,8 +422,10 @@ function adminReceive(){
  const waiting=orders.filter(o=>!receiptEvents(o).length);
  function card(o){
   const events=o.lines.flatMap(l=>(l.events||[]).filter(e=>typeof e.good==='number'||e.kind==='Cierre por acuerdo'||e.kind==='Cierre por descuento'||e.kind==='Cierre sin entrega').map(e=>({e,l}))).sort((a,b)=>b.e.at.localeCompare(a.e.at));
+  const excess=events.filter(({e})=>e.note?.startsWith('Excedente por revisar: '));
   const details=events.map(({e,l})=>'<li>'+time(e.at)+' · '+esc(l.name)+' · '+esc(e.kind)+(typeof e.good==='number'?' · Conforme '+qty(e.good)+' · Deteriorado '+qty(e.bad||0)+' · Faltante '+qty(e.missing||0):'')+(e.note?' · '+esc(e.note):'')+'</li>').join('');
   return orderCard(o)+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
+   (excess.length?'<div class="notice warning"><strong>Entrega con excedente</strong><ul>'+excess.map(({e,l})=>'<li>'+esc(l.name)+' · '+esc(e.note)+'</li>').join('')+'</ul><p>La compra aprobada no cambió.</p></div>':'')+
    (waitingForDelivery(o)?'<p class="notice">El área avisó que la entrega pendiente no llegó.</p>':'')+
    (details?'<details'+(waitingForDelivery(o)?' open':'')+'><summary>Detalle enviado por el área</summary><ul>'+details+'</ul></details>':'<p class="muted">El área aún debe enviar su recepción.</p>')+
    (o.finalReceipt?'<p class="total">Conformidad final registrada por '+esc(o.finalReceipt.by)+' · '+time(o.finalReceipt.at)+'</p>':
@@ -710,7 +732,7 @@ const orderBy=id=>data.orders.find(o=>o.id===id);
 async function registerReceipt(o,action){
  const mode=action==='missing'?'missing':action==='receive-all'?'complete':'partial';
  if(mode==='missing'&&waitingForDelivery(o))return flash('El aviso ya fue enviado.');
- if(mode!=='partial'&&Object.values(receiptDraft[o.id]||{}).some(d=>Number(d.bad||0)!==0||Number(d.missing||0)!==0))
+ if(mode!=='partial'&&Object.values(receiptDraft[o.id]||{}).some(d=>d.goodAll||d.missingAll||(d.actual??'')!==''||Number(d.bad||0)!==0))
   return flash('Ya anotaste diferencias. Usa Enviar recepción al administrador para registrarlas.');
  const items={};
  if(mode==='partial'){
@@ -718,10 +740,10 @@ async function registerReceipt(o,action){
    const entry=receiptDraft[o.id]?.[l.id]||{};
    const amounts=receiptExceptions(balance(l),entry);
    if(!amounts)continue;
-   if(amounts.invalid)return flash('Revisa las cantidades de '+l.name+'. Malogrado y No llegó no pueden superar lo pendiente.');
-   items[l.id]={good:amounts.good,bad:amounts.bad,comment:entry.comment||''};
+   if(amounts.invalid)return flash('Revisa las cantidades de '+l.name+'. Lo malogrado no puede superar lo que llegó ni lo pendiente.');
+   items[l.id]={good:amounts.good,bad:amounts.bad,comment:receiptComment(amounts,l.unit,entry.comment||'')};
   }
-  if(!Object.keys(items).length)return flash('Indica cuánto llegó malogrado o no llegó en al menos un insumo. Si llegó todo conforme, usa ese botón.');
+  if(!Object.keys(items).length)return flash('Marca «No llegó» o registra una diferencia en al menos un insumo. Si llegó todo conforme, usa ese botón.');
  }
  await write('receive',{id:o.id,mode,items});
  delete receiptDraft[o.id];delete checklistDraft[o.id];
@@ -734,8 +756,18 @@ document.addEventListener('input',e=>{
   if(!ownOpenReceipt(o)||!l||balance(l)!==pending)return;
   const items=(checklistDraft[checkOrder]??={});
   const d=items[checkLine]?.expected===pending?items[checkLine]:(items[checkLine]={expected:pending});
-  d[checkField]=t.value;
   const box=t.closest('.check-line'),panel=box?.querySelector('[data-check-partial]'),out=box?.querySelector('[data-check-good]');
+  if(checkField.endsWith('Quick')){
+   if(t.checked){if(d.state!=='good'&&d.state!=='missing')d.previousState=d.state||'';d.state=checkField.slice(0,-5);}
+   else{d.state=d.previousState||'';delete d.previousState;}
+   const select=box?.querySelector('[data-check-field="state"]');if(select)select.value=d.state;
+  }else{
+   d[checkField]=t.value;
+   if(checkField==='state')delete d.previousState;
+  }
+  for(const key of ['good','missing']){
+   const check=box?.querySelector('[data-check-field="'+key+'Quick"]');if(check)check.checked=d.state===key;
+  }
   if(panel)panel.hidden=d.state!=='partial';
   if(out)out.textContent=receiptGoodText(pending,d,l.unit);
  }
@@ -743,8 +775,18 @@ document.addEventListener('input',e=>{
  if(approve){((approval[order]??={})[line]??={})[approve]=approve==='skip'?t.checked:t.value;}
  if(receipt){
   const d=((receiptDraft[order]??={})[line]??={});
-  d[receipt]=t.value;
-  const out=t.closest('tr')?.querySelector('[data-receipt-good]');
+  const row=t.closest('tr'),out=row?.querySelector('[data-receipt-good]');
+  if(receipt==='missingAll'||receipt==='goodAll'){
+   const o=orderBy(order),l=o?.lines.find(l=>l.id===line);
+   if(!ownOpenReceipt(o)||!l||!out||balance(l)!==Number(out.dataset.pending))return;
+   const other=receipt==='missingAll'?'goodAll':'missingAll';
+   d[receipt]=t.checked?balance(l):0;
+   d[other]=0;
+   const opposite=row.querySelector('[data-receipt="'+other+'"]');if(opposite)opposite.checked=false;
+   const field=row.querySelector('[data-missing-amount]');
+   if(field)field.hidden=t.checked;
+   for(const input of row.querySelectorAll('[data-receipt="actual"],[data-receipt="bad"]'))input.disabled=t.checked;
+  }else d[receipt]=t.value;
   if(out&&receipt!=='comment')out.textContent=receiptGoodText(Number(out.dataset.pending),d,out.dataset.unit);
  }
  if(t.id==='search'){catalogSearch=t.value;applyCatalogFilters();}
@@ -845,7 +887,7 @@ document.addEventListener('click',e=>{
    for(const l of updated?.lines||[]){
     const line=sent.lines[l.id],pending=balance(l);
     if(line&&pending>0&&Math.abs(Number(line.good)+Number(line.bad)+Number(line.missing)-pending)<0.0001)
-     receiptDraft[o.id][l.id]={bad:line.bad,missing:line.missing,comment:line.comment||''};
+     receiptDraft[o.id][l.id]={bad:line.bad,actual:Number(line.good)+Number(line.bad),goodAll:Number(line.good)===pending?pending:0,missingAll:Number(line.missing)===pending?pending:0,comment:line.comment||''};
    }
    focusedOrder=o.id;tab='receive';flash('Recepción recuperada. Revisa las cantidades y vuelve a enviarla.');return;
   }
@@ -858,7 +900,7 @@ document.addEventListener('click',e=>{
     const amount=checklistAmounts(pending,entry);
     if(amount?.invalid)return flash('Revisa '+l.name+': la cantidad cambió o falta indicar cuánto no llegó o llegó malogrado.');
     if(pending<=0||!amount)continue;
-    items[l.id]={good:amount.good,bad:amount.bad,comment:''};
+    items[l.id]={good:amount.good,bad:amount.bad,comment:receiptComment(amount,l.unit)};
    }
    if(!Object.keys(items).length)return flash('Marca al menos un producto antes de guardar.');
    await write('receive',{id:o.id,mode:'partial',items});
