@@ -547,7 +547,7 @@ function dashboard(){
  const selected=periodBounds(anchor,mode), previous=periodBounds(priorDay(selected.start),mode);
  const month=periodBounds(anchor,'monthly'), todayPeriod=periodBounds(anchor,'daily');
  const monthly=purchaseMetrics(data.orders.filter(o=>!o.cancelledAt),month);
- const deliveryStore=filters.dashDeliveryStore||'';
+ const deliveryStore=filters.dashDeliveryStore||'', rankingArea=filters.dashArea||'';
  const timeline=[selected];
  while(timeline.length<6)timeline.push(periodBounds(priorDay(timeline.at(-1).start),mode));
  const byStore=Object.fromEntries(stores.map(store=>[store,data.orders.filter(o=>o.store===store&&!o.cancelledAt)]));
@@ -582,8 +582,8 @@ function dashboard(){
  '<section class="card"><h2>Evolución de lo solicitado</h2>'+table(['Periodo',...stores],timeline.slice().reverse().map(p=>[periodLabel(p),...stores.map(store=>{
   const m=purchaseMetrics(byStore[store],p);return pen(m.requested)+' · '+m.count+' pedidos';
  })]))+'</section>'+
- '<h2>Productos más y menos pedidos por área</h2><p class="muted">'+periodLabel(month)+' · Por frecuencia de solicitud y presentación. No mide consumo de cocina. La lista de menos pedidos incluye solo productos solicitados al menos una vez.</p><div class="grid">'+
-  areas.map(a=>{
+ '<h2>Productos más y menos pedidos por área</h2><p class="muted">'+periodLabel(month)+' · Por frecuencia de solicitud y presentación. No mide consumo de cocina. La lista de menos pedidos incluye solo productos solicitados al menos una vez.</p><label>Área<select id="dashArea"><option value="">Todas las áreas</option>'+options(areas.map(a=>a.id),rankingArea)+'</select></label><div class="grid" style="margin-top:12px">'+
+  areas.filter(a=>!rankingArea||a.id===rankingArea).map(a=>{
    const ranked=pedidosAnalytics.ranking(data.orders,a.id,month,dashboardOrderDate);
    return '<section class="card"'+areaColorAttr(a.id)+'><h2>'+areaLabel(a.id)+'</h2>'+rotation('Más pedidos',ranked,false)+rotation('Menos pedidos',ranked,true)+'</section>';
   }).join('')+'</div>';
@@ -819,7 +819,7 @@ document.addEventListener('change',e=>{
   return;
  }
  if(e.target.id==='catalogGroup'){catalogGroup=e.target.value;applyCatalogFilters();}
- if(['supplyDate','historyDate','dashDate','dashPeriod','dashDeliveryStore','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
+ if(['supplyDate','historyDate','dashDate','dashPeriod','dashDeliveryStore','dashArea','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
 });
 function selectSupplierText(field){
  try{field.focus({preventScroll:true});}catch{try{field.focus();}catch{}}
