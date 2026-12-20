@@ -15,8 +15,8 @@ async function verify(){
  const approvedAt=at, prior='2026-12-19T18:00:00Z';
  const product=(name,props={})=>({name,unit:'kg',group:'Verduras',requested:4,approved:4,price:10,...props});
  const orders=[
-  {id:'o1',store:'NINA',area:'NINA COCINA',at,neededOn:'2026-12-21',approvedAt,lines:[product('Tomate',{received:3,events:[{good:3,missing:1}]}),product('Lechuga',{group:'ORGÁNICA CHOCCO',unit:'und',received:4}),product('Pimiento'),product('Zanahoria',{fromStock:4,received:4})]},
-  {id:'o2',store:'NINA',area:'NINA BARRA',at:prior,approvedAt,lines:[product('Limón',{received:4,fromStock:2,events:[{good:0,missing:2},{good:2}]})]},
+  {id:'o1',store:'NINA',area:'NINA COCINA',at,neededOn:'2026-12-21',approvedAt,lines:[product('Tomate',{received:3,events:[{good:3,missing:1}]}),product('Lechuga',{group:'ORGÁNICA CHOCCO',unit:'und',received:4}),product('Pimiento'),product('Zanahoria',{fromStock:4,received:0})]},
+  {id:'o2',store:'NINA',area:'NINA BARRA',at:prior,approvedAt,lines:[product('Limón',{received:2,fromStock:2,events:[{good:0,missing:2},{good:2}]})]},
   {id:'o3',store:'BANDEJAZOS',area:'BANDEJAZOS COCINA',at,approvedAt,lines:[product('Arroz',{group:'Abarrotes',received:4})]},
   {id:'pending',store:'NINA',area:'NINA COCINA',at,lines:[product('Coliflor',{approved:0})]},
   {id:'cancelled',store:'BANDEJAZOS',area:'BANDEJAZOS SALÓN',at,cancelledAt:at,lines:[product('No contar')]},
