@@ -73,6 +73,7 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script>
+<script src="./dashboard-analytics.js"></script>
 <script>
 'use strict';
 const db=window.supabase?.createClient('https://jhcofvowglppstxaixbh.supabase.co','sb_publishable_n3dXsjDECwekTrYiACfaWA_d9_x2RbU',{auth:{storageKey:'compras-nina-supabase-auth'}});
@@ -514,9 +515,23 @@ function priorDay(date){
 const periodLabel=p=>p.start.split('-').reverse().join('/')+' – '+priorDay(p.end).split('-').reverse().join('/');
 const percent=(value,base)=>base>0?(100*value/base).toFixed(1)+' %':'—';
 const change=(value,prev)=>prev>0?((value>prev?'+':'')+percent(value-prev,prev)):'—';
+const dashboardOrderDate=o=>typeof orderTargetDate==='function'?orderTargetDate(o):day(o.at);
+const dashboardSection=l=>{
+ const section=sectionFor(l);
+ return /^org[aá]nica chocco$/i.test(section)?section:l.group||section;
+};
+function dashboardDeliveries(orders,period,store,title){
+ const rows=pedidosAnalytics.sections(orders,period,dashboardOrderDate,dashboardSection,store);
+ const amounts=e=>e.amounts.map(([unit,n])=>qty(n)+' '+esc(unit)).join(' · ');
+ return '<h3>'+title+' · '+periodLabel(period)+'</h3>'+
+  (rows.length?rows.map(e=>'<details class="reg-line"><summary><strong>'+esc(e.section)+'</strong> · '+e.orders+
+   (e.orders===1?' pedido':' pedidos')+' · Cumplimiento: '+percent(e.complete,e.reviewed)+
+   (e.issue?' · '+e.issue+' con faltante o daño':'')+'</summary><p>Pedido al proveedor: <strong>'+amounts(e)+'</strong> · Valor aprobado: <strong>'+pen(e.requested)+
+   '</strong></p><p class="muted">Ítems: '+e.complete+' completos · '+e.issue+' con faltante o daño · '+e.pending+' por verificar · '+e.incident+' con incidencia reportada</p></details>').join(''):'<p class="muted">Sin compras a proveedor aprobadas para este periodo.</p>');
+}
 function purchaseMetrics(orders,period){
  const inside=date=>date&&date>=period.start&&date<period.end;
- const current=orders.filter(o=>inside(day(o.at)));
+ const current=orders.filter(o=>inside(dashboardOrderDate(o)));
  const reviewed=current.filter(o=>o.approvedAt);
  const requested=current.reduce((n,o)=>n+sum(o.lines,'requested'),0);
  const approved=reviewed.reduce((n,o)=>n+sum(o.lines,'approved'),0);
@@ -525,21 +540,14 @@ function purchaseMetrics(orders,period){
  const closed=reviewed.filter(o=>o.finalReceipt&&o.lines.some(l=>l.approved>0));
  const closedWithShortages=closed.filter(o=>o.lines.some(l=>l.waived>0));
  const final=orders.flatMap(o=>o.lines).filter(l=>inside(l.spentAt)).reduce((n,l)=>n+(l.gross||0)-(l.discount||0),0);
- const ranked=new Map();
- for(const o of current){
-  const seen=new Set();
-  for(const l of o.lines){
-   const key=norm(l.name)+'|'+norm(l.unit);
-   const item=ranked.get(key)||{name:l.name,unit:l.unit,count:0,quantity:0};
-   if(!seen.has(key))item.count++;
-   seen.add(key);item.quantity+=l.requested;ranked.set(key,item);
-  }
- }
- return {count:current.length,requested,approved,received,reviewedValue,closed:closed.length,shortages:closedWithShortages.length,final,ranked:[...ranked.values()]};
+ return {count:current.length,requested,approved,received,reviewedValue,closed:closed.length,shortages:closedWithShortages.length,final};
 }
 function dashboard(){
  const mode=filters.dashPeriod||'monthly', anchor=filters.dashDate||day(new Date());
  const selected=periodBounds(anchor,mode), previous=periodBounds(priorDay(selected.start),mode);
+ const month=periodBounds(anchor,'monthly'), todayPeriod=periodBounds(anchor,'daily');
+ const monthly=purchaseMetrics(data.orders.filter(o=>!o.cancelledAt),month);
+ const deliveryStore=filters.dashDeliveryStore||'';
  const timeline=[selected];
  while(timeline.length<6)timeline.push(periodBounds(priorDay(timeline.at(-1).start),mode));
  const byStore=Object.fromEntries(stores.map(store=>[store,data.orders.filter(o=>o.store===store&&!o.cancelledAt)]));
@@ -564,14 +572,21 @@ function dashboard(){
  return '<h1>Dashboard de pedidos</h1><section class="card"><div class="row"><label>Frecuencia<select id="dashPeriod">'+
  Object.entries(periods).map(([id,label])=>'<option value="'+id+'"'+(id===mode?' selected':'')+'>'+label+'</option>').join('')+
  '</select></label><label>Fecha de referencia<input type="date" id="dashDate" value="'+esc(anchor)+'"></label></div></section>'+
- '<section class="card"><h2>Comparativo por local</h2><p class="muted">'+periodLabel(selected)+' · Periodo anterior '+periodLabel(previous)+'</p>'+
+ '<section class="card"><h2>Total solicitado del mes</h2><p class="muted">'+periodLabel(month)+' · Ambos restaurantes, todas las áreas</p><p class="total">'+pen(monthly.requested)+' · '+monthly.count+' pedidos</p><p class="muted">Valor estimado al solicitar, sin pedidos cancelados; no equivale a gasto registrado.</p></section>'+
+  '<section class="card"><h2>Entregas por sección</h2><label>Restaurante<select id="dashDeliveryStore"><option value="">Ambos restaurantes</option>'+options(stores,deliveryStore)+'</select></label>'+
+  '<p class="muted">Día y mes de la fecha de referencia. Solo compras aprobadas a proveedor; se excluye lo cubierto por Almacén. El cumplimiento es el porcentaje de ítems completos entre los revisados. Lo que sigue por verificar no se cuenta como falla. Toca una sección para ver cuánto se pidió. Las incidencias incluyen faltantes o daños reportados, incluso si luego se repusieron.</p>'+
+  dashboardDeliveries(data.orders,todayPeriod,deliveryStore,'Día')+dashboardDeliveries(data.orders,month,deliveryStore,'Mes')+'</section>'+
+  '<section class="card"><h2>Comparativo por local</h2><p class="muted">'+periodLabel(selected)+' · Periodo anterior '+periodLabel(previous)+'</p>'+
  table(['Indicador',...stores],comparisons.map(([label,format])=>[label,...stores.map(store=>format(values[store],before[store]))]))+
  '<p class="muted">El crecimiento compara con el periodo anterior. El guion indica que no hay una base para calcular el porcentaje.</p></section>'+
  '<section class="card"><h2>Evolución de lo solicitado</h2>'+table(['Periodo',...stores],timeline.slice().reverse().map(p=>[periodLabel(p),...stores.map(store=>{
   const m=purchaseMetrics(byStore[store],p);return pen(m.requested)+' · '+m.count+' pedidos';
  })]))+'</section>'+
- '<h2>Rotación de productos</h2><p class="muted">Se ordena por el número de pedidos en los que aparece cada producto y presentación. La menor rotación considera los productos que sí se pidieron.</p><div class="grid">'+
- stores.map(store=>'<section class="card"><h2>'+store+'</h2>'+rotation('Mayor rotación',values[store].ranked,false)+rotation('Menor rotación',values[store].ranked,true)+'</section>').join('')+'</div>';
+ '<h2>Productos más y menos pedidos por área</h2><p class="muted">'+periodLabel(month)+' · Por frecuencia de solicitud y presentación. No mide consumo de cocina. La lista de menos pedidos incluye solo productos solicitados al menos una vez.</p><div class="grid">'+
+  areas.map(a=>{
+   const ranked=pedidosAnalytics.ranking(data.orders,a.id,month,dashboardOrderDate);
+   return '<section class="card"'+areaColorAttr(a.id)+'><h2>'+areaLabel(a.id)+'</h2>'+rotation('Más pedidos',ranked,false)+rotation('Menos pedidos',ranked,true)+'</section>';
+  }).join('')+'</div>';
 }
 function productFields(p={prices:[]}){
  return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>UND (unidad de medida)<input required name="unit" maxlength="30" placeholder="kg, und, pqt, caja" value="'+esc(p.unit)+'"></label><label>Cantidad por presentación<input type="number" required name="packQuantity" min="0.001" max="999999" step="0.001" value="'+esc(p.packQuantity??1)+'"></label><label>Precio por presentación S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(price(p))+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label></div>';
@@ -804,7 +819,7 @@ document.addEventListener('change',e=>{
   return;
  }
  if(e.target.id==='catalogGroup'){catalogGroup=e.target.value;applyCatalogFilters();}
- if(['supplyDate','historyDate','dashDate','dashPeriod','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
+ if(['supplyDate','historyDate','dashDate','dashPeriod','dashDeliveryStore','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
 });
 function selectSupplierText(field){
  try{field.focus({preventScroll:true});}catch{try{field.focus();}catch{}}
