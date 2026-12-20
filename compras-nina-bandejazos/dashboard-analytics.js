@@ -34,15 +34,18 @@ const pedidosAnalytics = (() => {
     const accepted=Math.min(approved,Math.max(0,milli(l.received)));
     const evidence=(l.events||[]).filter(e=>typeof e.good==='number');
     const difference=evidence.some(e=>milli(e.bad)>0||milli(e.missing)>0||e.kind==='Entrega no realizada'||e.note==='No llegó el pedido');
-    const full=accepted>=approved;
-    const issue=!full&&(difference||milli(l.waived)>0||Boolean(o.finalReceipt));
+    // Receipt capture currently reports against the whole approved line, so
+    // mixed warehouse/supplier receipts are not attributable to a supplier.
+    const mixed=fromStock>0;
+    const full=!mixed&&accepted>=approved;
+    const issue=!mixed&&!full&&(difference||milli(l.waived)>0||Boolean(o.finalReceipt));
     entry.lines++;
     entry.orders.add(o.id);
     entry.requested+=approved/1000*amount(l.price);
     entry.amounts.set(l.unit,(entry.amounts.get(l.unit)||0)+approved);
     if(full)entry.complete++;
     if(issue)entry.issue++;
-    if(difference||issue)entry.incident++;
+    if(!mixed&&(difference||issue))entry.incident++;
     if(!full&&!issue)entry.pending++;
     entry.reviewed=entry.complete+entry.issue;
     entries.set(section,entry);
