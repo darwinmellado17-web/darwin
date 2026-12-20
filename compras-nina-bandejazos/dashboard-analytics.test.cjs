@@ -47,6 +47,10 @@ async function verify(){
  const delivery=nodes['#app'].innerHTML.split('Entregas por sección')[1].split('Comparativo por local')[0];
  assert.match(delivery,/Abarrotes/);
  assert.doesNotMatch(delivery,/ORGÁNICA CHOCCO|<strong>Verduras/);
+ handlers.change({target:{id:'dashArea',value:'NINA COCINA',dataset:{},matches:()=>false}});
+ const ranking=nodes['#app'].innerHTML.split('Productos más y menos pedidos por área')[1];
+ assert.match(ranking,/<option selected>NINA COCINA<\/option>/);
+ assert.doesNotMatch(ranking,/<h2><span[^>]*>BANDEJAZOS/);
  console.log('Dashboard model, navigation and filter tests passed');
 }
 verify().catch(err=>{console.error(err);process.exitCode=1});
