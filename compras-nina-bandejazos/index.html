@@ -73,11 +73,17 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.95.3/dist/umd/supabase.js"></script>
+<script src="./dashboard-analytics.js"></script>
 <script>
 'use strict';
 const db=window.supabase?.createClient('https://jhcofvowglppstxaixbh.supabase.co','sb_publishable_n3dXsjDECwekTrYiACfaWA_d9_x2RbU',{auth:{storageKey:'compras-nina-supabase-auth'}});
 const stores = ['NINA', 'BANDEJAZOS'];
 const areas = stores.flatMap(store => ['COCINA','BARRA','SALÓN'].map(area => ({id:store+' '+area, store, area})));
+const organicSupplier='ORGÁNICA CHOCCO';
+const marketLettuce='Mercado – lechugas';
+const organicName=name=>norm(name).replace(/\s+/g,' ').replace(/^micro[ -]+mix$/,'micromix').replace(/^tomates cherry$/,'tomate cherry').replace(/^lechugas\b/,'lechuga');
+const isLettuce=name=>/^lechuga(?:\s|$)/.test(organicName(name));
+const isOrganicProduct=name=>isLettuce(name)||['flores comestibles','micromix'].includes(organicName(name))||/^tomates? cherry(?:$|\s*\()/.test(organicName(name));
 const groups = ['Verduras','Frutas','Pedido especial','Tubérculos','Riko Pollo','Carnes','Acuario','Abarrotes','Hielo'];
 const categories = ['Limpieza','Lácteos','Abarrotes','Licores y bebidas'];
 const emptyData=()=>({products:[],orders:[],alerts:[],members:{}});
@@ -98,7 +104,7 @@ async function rpc(name,args){
 }
 async function refresh(){
  const snapshot=await rpc('compras_snapshot');
- if(role&&role!==snapshot.role){draft={};approval={};receiptDraft={};tab='';}
+ if(role&&role!==snapshot.role){draft={};neededOnDraft='';approval={};receiptDraft={};tab='';}
  data=snapshot;role=snapshot.role;
  if(!tab)tab=initialTab();
 }
@@ -106,6 +112,7 @@ async function write(action,payload={}){
  data=await rpc('compras_write',{action,payload});
 }
 const filters={};
+ let neededOnDraft='';
 let checklistDraft={};
 let focusedOrder='';
 const app=document.querySelector('#app');
@@ -115,6 +122,24 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<'
 const pen = value => new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(value);
 const qty = value => new Intl.NumberFormat('es-PE',{maximumFractionDigits:3,useGrouping:false}).format(value);
 const day = date => new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(date));
+const followingDate = date => {
+ const next=new Date(date+'T12:00:00Z');
+ next.setUTCDate(next.getUTCDate()+1);
+ return next.toISOString().slice(0,10);
+};
+const orderTargetDate = o => o.neededOn || day(o.at);
+const formattedDay = date => date.split('-').reverse().join('/');
+function deliveryChoice(now=new Date()){
+ const today=day(now),tomorrow=followingDate(today);
+ const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:'America/Lima',hour:'2-digit',hourCycle:'h23'}).format(now));
+ return {today,tomorrow,value:[today,tomorrow].includes(neededOnDraft)?neededOnDraft:hour>=21?tomorrow:today};
+}
+function orderDateCaption(o,now=new Date()){
+ const date=orderTargetDate(o),today=day(now);
+ if(!o.neededOn)return 'Sin fecha indicada · referencia: '+formattedDay(date);
+ const tag=date===today?'Hoy · ':date===followingDate(today)?'Mañana · ':'';
+ return tag+formattedDay(date);
+}
 const time = date => new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',dateStyle:'short',timeStyle:'short'}).format(new Date(date));
 const price = p => p.prices.at(-1)?.price;
 const sum = (lines,quantity,unit='price') => lines.reduce((n,line)=>n+(line[quantity]||0)*(line[unit]||0),0);
@@ -182,8 +207,9 @@ function render(){
  }
 }
 let catalogSearch='',catalogGroup='';
-const catalogSections=[...groups.flatMap(g=>g==='Abarrotes'?['Abarrotes','Plásticos','Limpieza','Lácteos','Licores y bebidas']: [g])];
-function sectionFor(p){
+const catalogSections=groups.flatMap(g=>g==='Verduras'?['Verduras',organicSupplier]:g==='Abarrotes'?['Abarrotes','Plásticos','Limpieza','Lácteos','Licores y bebidas']:[g]);
+function sectionFor(p,{warehouse=false}={}){
+ if(!warehouse&&isOrganicProduct(p.name))return organicSupplier;
  if(p.group!=='Abarrotes')return p.group;
  const name=norm(p.name);
  if(/^(bowls?\b|envases?\b|bolsa blanca con asa\b|bolsa con asa\b)/.test(name))return 'Plásticos';
@@ -271,7 +297,7 @@ function warehouse(){
  const catalog=table(['Producto','Sección','Stock compartido',...(canEdit?['Acciones']:[])],items.map(p=>[
   esc(p.name)+(p.id==='c41b62c4-6926-453b-96b0-9ffa64ebce42'&&p.unit==='pqt'&&riceBagCost!==null
    ?'<br><small class="muted">Costo por bolsa: '+esc(pen(riceBagCost))+'</small>':''),
-  esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit),...(canEdit?[warehouseControls(p)]:[])]));
+  esc(sectionFor(p,{warehouse:true})),qty(stockOf(p.id))+' '+esc(p.unit),...(canEdit?[warehouseControls(p)]:[])]));
  const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
  const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto del catálogo<select name="product" required><option value="">Selecciona el insumo que vas a registrar</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">Usa este formulario solo para insumos que controlas en almacén. El ingreso suma al saldo; el conteo registra la cantidad física.</p></section>':'';
  const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
@@ -310,16 +336,19 @@ function catalog(){
 const chosen=()=>data.products.filter(p=>draft[p.id]?.checked);
 const estimate=()=>chosen().reduce((s,p)=>s+(Number(draft[p.id].quantity)||0)*price(p),0);
 function review(){
- return '<h1>Revisar solicitud</h1><section class="card">'+table(['Cantidad','Insumo','Comentario','Importe'],chosen().map(p=>[qty(draft[p.id].quantity)+' '+esc(p.unit),esc(p.name),esc(draft[p.id].comment)||'—',pen(draft[p.id].quantity*price(p))]))+'<p class="total">Total estimado '+pen(estimate())+'</p><div class="actions">'+button('Volver y editar','tab','new')+button('Enviar pedido','send','',true)+'</div></section>';
+  const {today,tomorrow,value}=deliveryChoice();
+  neededOnDraft=value;
+  const needOptions=[[today,'Hoy'],[tomorrow,'Mañana']].map(([date,label])=>'<option value="'+esc(date)+'"'+(date===value?' selected':'')+'>'+label+' · '+formattedDay(date)+'</option>').join('');
+  return '<h1>Revisar solicitud</h1><section class="card"><label>¿Para cuándo necesitas el pedido?<select id="neededOn">'+needOptions+'</select></label></section><section class="card">'+table(['Cantidad','Insumo','Comentario','Importe'],chosen().map(p=>[qty(draft[p.id].quantity)+' '+esc(p.unit),esc(p.name),esc(draft[p.id].comment)||'—',pen(draft[p.id].quantity*price(p))]))+'<p class="total">Total estimado '+pen(estimate())+'</p><div class="actions">'+button('Volver y editar','tab','new')+button('Enviar pedido','send','',true)+'</div></section>';
 }
-function summary(o){return '<span id="order-'+esc(o.id)+'"></span>'+ '<div class="row split"><h2 class="order-title">'+areaLabel(o.area)+'</h2><span class="pill">'+status(o)+'</span></div><p class="muted order-subtitle">'+time(o.at)+' · '+o.id.slice(-6).toUpperCase()+'</p>';}
+function summary(o){return '<span id="order-'+esc(o.id)+'"></span>'+ '<div class="row split"><h2 class="order-title">'+areaLabel(o.area)+'</h2><span class="pill">'+status(o)+'</span></div><p class="muted order-subtitle">'+'Para: <strong>'+esc(orderDateCaption(o))+'</strong><br>Enviado: '+time(o.at)+' · '+o.id.slice(-6).toUpperCase()+'</p>';}
 const empty=message=>'<section class="card"><p>'+message+'</p></section>';
 function mine(){
  const orders=ordersForArea().slice().reverse();
  return '<h1>Mis pedidos</h1>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Compra aprobada','Recibido'],o.lines.map(l=>[esc(l.name),qty(l.requested)+' '+esc(l.unit),o.approvedAt?(l.approved?qty(l.approved)+' '+esc(l.unit):'No comprar'):'—',o.approvedAt?qty(l.received||0):'—']))+'<p class="total">Solicitado '+pen(sum(o.lines,'requested'))+(o.approvedAt?' · Aprobado '+pen(sum(o.lines,'approved')):'')+'</p>'+(openReceipt(o)&&o.lines.some(balance)?button('Abrir checklist','open-checklist',o.id):'')+recoverButton(o)+'</section>').join('')||empty('Todavía no hay solicitudes de esta área.'));
 }
 function queue(){
- const orders=data.orders.filter(o=>!o.approvedAt&&!o.cancelledAt).reverse();
+ const orders=data.orders.filter(o=>!o.approvedAt&&!o.cancelledAt).sort((a,b)=>orderTargetDate(a).localeCompare(orderTargetDate(b))||String(b.at).localeCompare(String(a.at)));
  return '<div class="row split"><h1>Pedidos</h1>'+button('Ver textos para WhatsApp','tab','supply')+'</div><p class="muted">Solicitudes pendientes de aprobación de las seis áreas.</p>'+(orders.map(o=>orderCard(o)+summary(o)+table(['Insumo','Solicitado','Comentario','Compra','No comprar'],o.lines.map(l=>{
   const a=approval[o.id]?.[l.id]||{};
   return [esc(l.name),qty(l.requested)+' '+esc(l.unit),esc(l.comment)||'—',inputNum('Aprobado '+l.name,a.amount??l.requested,'data-order="'+o.id+'" data-line="'+l.id+'" data-approve="amount"'),'<input type="checkbox" aria-label="No comprar '+esc(l.name)+'" data-approve="skip" data-order="'+o.id+'" data-line="'+l.id+'" '+(a.skip?'checked':'')+'>'];
@@ -416,10 +445,14 @@ function quantityColumns(o,l){
 }
 function adminReceive(){
  const selected=filters.receiptStore||'';
- const matches=o=>o.approvedAt&&o.lines.some(l=>l.approved>0)&&(!selected||o.store===selected);
+ const matches=o=>o.approvedAt&&!o.cancelledAt&&o.lines.some(l=>l.approved>0)&&(!selected||o.store===selected);
  const orders=data.orders.filter(matches).slice().reverse();
- const sent=orders.filter(o=>receiptEvents(o).length);
- const waiting=orders.filter(o=>!receiptEvents(o).length);
+  const state=filters.receiptStatus==='closed'?'closed':'pending';
+  const closed=orders.filter(o=>o.finalReceipt);
+  const pending=orders.filter(o=>!o.finalReceipt);
+ const sent=pending.filter(o=>receiptEvents(o).length||readyToClose(o));
+  const sentIds=new Set(sent.map(o=>o.id));
+ const waiting=pending.filter(o=>!sentIds.has(o.id));
  function card(o){
   const events=o.lines.flatMap(l=>(l.events||[]).filter(e=>typeof e.good==='number'||e.kind==='Cierre por acuerdo'||e.kind==='Cierre por descuento'||e.kind==='Cierre sin entrega').map(e=>({e,l}))).sort((a,b)=>b.e.at.localeCompare(a.e.at));
   const excess=events.filter(({e})=>e.note?.startsWith('Excedente por revisar: '));
@@ -432,9 +465,10 @@ function adminReceive(){
     isReviewer()?'':readyToClose(o)?'<div class="actions" style="margin-top:12px">'+button('Dar conformidad final','final-receipt',o.id,true)+'</div>':
     details?'<div class="actions" style="margin-top:12px">'+button('Dar por concluido','close-missing',o.id,true)+'</div><details><summary>Registrar un acuerdo con el proveedor</summary>'+o.lines.filter(balance).map(l=>'<form class="row" data-resolution="'+o.id+'" data-line="'+l.id+'"><strong>'+esc(l.name)+' · '+qty(balance(l))+' '+esc(l.unit)+' pendiente</strong><label>Cantidad que el proveedor no repondrá '+inputNum('Cantidad por cerrar',balance(l),'name="quantity" required')+'</label><label>Acuerdo con el proveedor<input name="note" required></label><button>Registrar acuerdo</button></form>').join('')+'</details>':'')+'</section>';
  }
- return '<h1>Recepciones</h1><section class="card"><label>Restaurante<select id="receiptStore"><option value="">Todos los restaurantes</option>'+options(stores,selected)+'</select></label></section>'+
- (sent.map(card).join('')||empty('Aún no hay recepciones enviadas por las áreas.'))+
- (waiting.length?'<details><summary>Pedidos a la espera del área ('+waiting.length+')</summary>'+waiting.map(card).join('')+'</details>':'');
+  const stateButton=(id,label,count)=>'<button type="button" data-action="receipt-status" data-id="'+id+'" aria-pressed="'+(state===id)+'"'+(state===id?' class="primary"':'')+'>'+label+' ('+count+')</button>';
+ return '<h1>Recepciones</h1><section class="card"><div class="row"><label>Restaurante<select id="receiptStore"><option value="">Todos los restaurantes</option>'+options(stores,selected)+'</select></label><div role="group" aria-label="Estado de recepción" class="actions">'+stateButton('pending','Pendientes',pending.length)+stateButton('closed','Cerradas',closed.length)+'</div></div></section>'+
+  (state==='closed'?(closed.map(card).join('')||empty('No hay recepciones cerradas.')):
+ (sent.map(card).join('')+(waiting.length?'<details'+(!sent.length?' open':'')+'><summary>Pedidos a la espera del área ('+waiting.length+')</summary>'+waiting.map(card).join('')+'</details>':'')||empty('No hay recepciones pendientes.')));
 }
 const meatSuppliers = new Map([
  ['carne molida','Omar'], ['picana','Omar'], ['hueso manzana','Omar'],
@@ -442,7 +476,11 @@ const meatSuppliers = new Map([
  ['solomillo de cerdo','Liseth Chanchos'], ['panceta de cerdo','Liseth Chanchos'],
  ['lomo fino','Lomo fino']
 ]);
-function supplierBlock(line,store){
+function supplierBlock(line,store,procurementDate){
+ if(isOrganicProduct(line.name)){
+  const sunday=new Date(procurementDate+'T00:00:00Z').getUTCDay()===0;
+  return sunday&&isLettuce(line.name)?marketLettuce:organicSupplier;
+ }
  if(line.group==='Verduras'||line.group==='Acuario')return line.group+' '+store;
  if(line.group==='Carnes'){
   const supplier=meatSuppliers.get(norm(line.name));
@@ -453,26 +491,28 @@ function supplierBlock(line,store){
 function supply(){
  const today=day(new Date()), selected=filters.supplyDate||today;
  const purchasable=data.orders.filter(o=>o.approvedAt&&o.lines.some(l=>buyQuantity(l)>0));
- const dates=Array.from(new Set(purchasable.map(o=>day(o.at)))).sort().reverse().slice(0,5);
+ const dates=Array.from(new Set(purchasable.map(orderTargetDate))).sort().reverse().slice(0,5);
  const dateLabel=value=>value.split('-').reverse().join('/');
  const dateButtons=dates.map(value=>'<button type="button" data-action="supply-date" data-id="'+esc(value)+'" aria-pressed="'+(value===selected)+'">'+esc(dateLabel(value))+'</button>').join('');
  const blocks=new Map();
- for(const o of purchasable.filter(o=>day(o.at)===selected)){
+ for(const o of purchasable.filter(o=>orderTargetDate(o)===selected)){
   for(const l of o.lines.filter(l=>buyQuantity(l)>0)){
-   const id=supplierBlock(l,o.store);
+   const id=supplierBlock(l,o.store,selected);
    if(!blocks.has(id)) blocks.set(id,new Map());
    const items=blocks.get(id);
    const unit=l.group==='Riko Pollo'&&/pecho|pechuga/i.test(l.name)&&/^jabas?$/i.test(l.unit)?'mallas':l.unit;
    const quantity=buyQuantity(l)*(unit!==l.unit?4:1);
    const product=unit!==l.unit?'Pecho':l.name;
-   const k=[product.toLowerCase(),unit,l.category].join('|');
+   const organic=isOrganicProduct(product);
+   const k=JSON.stringify(organic?[organicName(product),norm(unit)]:[product.toLowerCase(),unit,l.category]);
    const item=items.get(k)||{...l,name:product,unit,total:0};item.total+=quantity;items.set(k,item);
   }
  }
- const entries=Array.from(blocks).sort(([a],[b])=>groups.findIndex(g=>a.startsWith(g))-groups.findIndex(g=>b.startsWith(g)));
+ const blockRank=id=>id===organicSupplier?groups.indexOf('Verduras')+0.25:id===marketLettuce?groups.indexOf('Verduras')+0.5:groups.findIndex(g=>id.startsWith(g));
+ const entries=Array.from(blocks).sort(([a],[b])=>blockRank(a)-blockRank(b));
  const special=blocks.get('Pedido especial');
  if(special&&!blocks.has('Frutas')) entries.splice(Math.max(0,entries.findIndex(([id])=>id==='Pedido especial')),0,['Frutas',new Map()]);
- return '<h1>Pedidos para WhatsApp</h1><p class="muted">Los pedidos aparecen por la fecha en que los enviaron, no por la fecha en que los aprobaste.</p><section class="card"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label>'+(dateButtons?'<div class="actions" style="margin-top:12px" aria-label="Fechas con pedidos aprobados"><strong>Fechas con pedidos aprobados:</strong>'+dateButtons+'</div>':'')+'</section>'+
+ return '<h1>Pedidos para WhatsApp</h1><p class="muted">Los pedidos se agrupan por la fecha para la que se necesitan. Los pedidos anteriores sin esa fecha conservan la fecha de envío como referencia.</p><section class="card"><label>Fecha del pedido para compra<input id="supplyDate" type="date" value="'+esc(selected)+'"></label>'+(dateButtons?'<div class="actions" style="margin-top:12px" aria-label="Fechas con pedidos aprobados"><strong>Fechas con pedidos aprobados:</strong>'+dateButtons+'</div>':'')+'</section>'+
  (entries.filter(([id])=>id!=='Pedido especial').map(([id,items],i)=>{
   const sort=(a,b)=>id.startsWith('Verduras')?['kg','und','atd'].indexOf(a.unit)-['kg','und','atd'].indexOf(b.unit):id==='Tubérculos'?rankTub(a.name)-rankTub(b.name):0;
   const format=(items)=>Array.from(items.values()).sort(sort).map(l=>'- '+qty(l.total)+(l.unit==='@'?'@':' '+l.unit)+' '+l.name).join('\n');
@@ -514,9 +554,23 @@ function priorDay(date){
 const periodLabel=p=>p.start.split('-').reverse().join('/')+' – '+priorDay(p.end).split('-').reverse().join('/');
 const percent=(value,base)=>base>0?(100*value/base).toFixed(1)+' %':'—';
 const change=(value,prev)=>prev>0?((value>prev?'+':'')+percent(value-prev,prev)):'—';
+const dashboardOrderDate=o=>typeof orderTargetDate==='function'?orderTargetDate(o):day(o.at);
+const dashboardSection=(l,o)=>{
+ const section=sectionFor(l);
+ return section===organicSupplier?supplierBlock(l,o.store,dashboardOrderDate(o)):l.group||section;
+};
+function dashboardDeliveries(orders,period,store,title){
+ const rows=pedidosAnalytics.sections(orders,period,dashboardOrderDate,dashboardSection,store);
+ const amounts=e=>e.amounts.map(([unit,n])=>qty(n)+' '+esc(unit)).join(' · ');
+ return '<h3>'+title+' · '+periodLabel(period)+'</h3>'+
+  (rows.length?rows.map(e=>'<details class="reg-line"><summary><strong>'+esc(e.section)+'</strong> · '+e.orders+
+   (e.orders===1?' pedido':' pedidos')+' · Cumplimiento: '+percent(e.complete,e.reviewed)+
+   (e.issue?' · '+e.issue+' con faltante o daño':'')+'</summary><p>Pedido al proveedor: <strong>'+amounts(e)+'</strong> · Valor aprobado: <strong>'+pen(e.requested)+
+   '</strong></p><p class="muted">Ítems: '+e.complete+' completos · '+e.issue+' con faltante o daño · '+e.pending+' por verificar · '+e.incident+' con incidencia reportada</p></details>').join(''):'<p class="muted">Sin compras a proveedor aprobadas para este periodo.</p>');
+}
 function purchaseMetrics(orders,period){
  const inside=date=>date&&date>=period.start&&date<period.end;
- const current=orders.filter(o=>inside(day(o.at)));
+ const current=orders.filter(o=>inside(dashboardOrderDate(o)));
  const reviewed=current.filter(o=>o.approvedAt);
  const requested=current.reduce((n,o)=>n+sum(o.lines,'requested'),0);
  const approved=reviewed.reduce((n,o)=>n+sum(o.lines,'approved'),0);
@@ -525,21 +579,14 @@ function purchaseMetrics(orders,period){
  const closed=reviewed.filter(o=>o.finalReceipt&&o.lines.some(l=>l.approved>0));
  const closedWithShortages=closed.filter(o=>o.lines.some(l=>l.waived>0));
  const final=orders.flatMap(o=>o.lines).filter(l=>inside(l.spentAt)).reduce((n,l)=>n+(l.gross||0)-(l.discount||0),0);
- const ranked=new Map();
- for(const o of current){
-  const seen=new Set();
-  for(const l of o.lines){
-   const key=norm(l.name)+'|'+norm(l.unit);
-   const item=ranked.get(key)||{name:l.name,unit:l.unit,count:0,quantity:0};
-   if(!seen.has(key))item.count++;
-   seen.add(key);item.quantity+=l.requested;ranked.set(key,item);
-  }
- }
- return {count:current.length,requested,approved,received,reviewedValue,closed:closed.length,shortages:closedWithShortages.length,final,ranked:[...ranked.values()]};
+ return {count:current.length,requested,approved,received,reviewedValue,closed:closed.length,shortages:closedWithShortages.length,final};
 }
 function dashboard(){
  const mode=filters.dashPeriod||'monthly', anchor=filters.dashDate||day(new Date());
  const selected=periodBounds(anchor,mode), previous=periodBounds(priorDay(selected.start),mode);
+ const month=periodBounds(anchor,'monthly'), todayPeriod=periodBounds(anchor,'daily');
+ const monthly=purchaseMetrics(data.orders.filter(o=>!o.cancelledAt),month);
+ const deliveryStore=filters.dashDeliveryStore||'', rankingArea=filters.dashArea||'';
  const timeline=[selected];
  while(timeline.length<6)timeline.push(periodBounds(priorDay(timeline.at(-1).start),mode));
  const byStore=Object.fromEntries(stores.map(store=>[store,data.orders.filter(o=>o.store===store&&!o.cancelledAt)]));
@@ -564,14 +611,21 @@ function dashboard(){
  return '<h1>Dashboard de pedidos</h1><section class="card"><div class="row"><label>Frecuencia<select id="dashPeriod">'+
  Object.entries(periods).map(([id,label])=>'<option value="'+id+'"'+(id===mode?' selected':'')+'>'+label+'</option>').join('')+
  '</select></label><label>Fecha de referencia<input type="date" id="dashDate" value="'+esc(anchor)+'"></label></div></section>'+
- '<section class="card"><h2>Comparativo por local</h2><p class="muted">'+periodLabel(selected)+' · Periodo anterior '+periodLabel(previous)+'</p>'+
+ '<section class="card"><h2>Total solicitado del mes</h2><p class="muted">'+periodLabel(month)+' · Ambos restaurantes, todas las áreas</p><p class="total">'+pen(monthly.requested)+' · '+monthly.count+' pedidos</p><p class="muted">Valor estimado al solicitar, sin pedidos cancelados; no equivale a gasto registrado.</p></section>'+
+  '<section class="card"><h2>Entregas por sección</h2><label>Restaurante<select id="dashDeliveryStore"><option value="">Ambos restaurantes</option>'+options(stores,deliveryStore)+'</select></label>'+
+  '<p class="muted">Día y mes de la fecha de referencia. Solo compras aprobadas a proveedor; se excluye lo cubierto por Almacén. El cumplimiento es el porcentaje de ítems completos entre los revisados. Lo que sigue por verificar no se cuenta como falla. Toca una sección para ver cuánto se pidió. Las incidencias incluyen faltantes o daños reportados, incluso si luego se repusieron.</p>'+
+  dashboardDeliveries(data.orders,todayPeriod,deliveryStore,'Día')+dashboardDeliveries(data.orders,month,deliveryStore,'Mes')+'</section>'+
+  '<section class="card"><h2>Comparativo por local</h2><p class="muted">'+periodLabel(selected)+' · Periodo anterior '+periodLabel(previous)+'</p>'+
  table(['Indicador',...stores],comparisons.map(([label,format])=>[label,...stores.map(store=>format(values[store],before[store]))]))+
  '<p class="muted">El crecimiento compara con el periodo anterior. El guion indica que no hay una base para calcular el porcentaje.</p></section>'+
  '<section class="card"><h2>Evolución de lo solicitado</h2>'+table(['Periodo',...stores],timeline.slice().reverse().map(p=>[periodLabel(p),...stores.map(store=>{
   const m=purchaseMetrics(byStore[store],p);return pen(m.requested)+' · '+m.count+' pedidos';
  })]))+'</section>'+
- '<h2>Rotación de productos</h2><p class="muted">Se ordena por el número de pedidos en los que aparece cada producto y presentación. La menor rotación considera los productos que sí se pidieron.</p><div class="grid">'+
- stores.map(store=>'<section class="card"><h2>'+store+'</h2>'+rotation('Mayor rotación',values[store].ranked,false)+rotation('Menor rotación',values[store].ranked,true)+'</section>').join('')+'</div>';
+ '<h2>Productos más y menos pedidos por área</h2><p class="muted">'+periodLabel(month)+' · Por frecuencia de solicitud y presentación. No mide consumo de cocina. La lista de menos pedidos incluye solo productos solicitados al menos una vez.</p><label>Área<select id="dashArea"><option value="">Todas las áreas</option>'+options(areas.map(a=>a.id),rankingArea)+'</select></label><div class="grid" style="margin-top:12px">'+
+  areas.filter(a=>!rankingArea||a.id===rankingArea).map(a=>{
+   const ranked=pedidosAnalytics.ranking(data.orders,a.id,month,dashboardOrderDate);
+   return '<section class="card"'+areaColorAttr(a.id)+'><h2>'+areaLabel(a.id)+'</h2>'+rotation('Más pedidos',ranked,false)+rotation('Menos pedidos',ranked,true)+'</section>';
+  }).join('')+'</div>';
 }
 function productFields(p={prices:[]}){
  return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>UND (unidad de medida)<input required name="unit" maxlength="30" placeholder="kg, und, pqt, caja" value="'+esc(p.unit)+'"></label><label>Cantidad por presentación<input type="number" required name="packQuantity" min="0.001" max="999999" step="0.001" value="'+esc(p.packQuantity??1)+'"></label><label>Precio por presentación S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(price(p))+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label></div>';
@@ -803,8 +857,9 @@ document.addEventListener('change',e=>{
   }
   return;
  }
+ if(e.target.id==='neededOn'&&tab==='review'&&area())neededOnDraft=e.target.value;
  if(e.target.id==='catalogGroup'){catalogGroup=e.target.value;applyCatalogFilters();}
- if(['supplyDate','historyDate','dashDate','dashPeriod','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
+ if(['supplyDate','historyDate','dashDate','dashPeriod','dashDeliveryStore','dashArea','receiptStore'].includes(e.target.id)){filters[e.target.id]=e.target.value;render();}
 });
 function selectSupplierText(field){
  try{field.focus({preventScroll:true});}catch{try{field.focus();}catch{}}
@@ -828,7 +883,10 @@ async function supplierClipboard(id,copy){
 document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-action]');if(!b)return;
  const {action,id}=b.dataset;
- if(action==='clear-stock-search'&&role&&tab==='warehouse'){stockSearch='';render();return;}
+ if(action==='receipt-status'&&tab==='adminReceive'&&(role==='Administrador'||isReviewer())&&['pending','closed'].includes(id)){
+   filters.receiptStatus=id;render();app.querySelector('[data-action="receipt-status"][aria-pressed="true"]')?.focus();return;
+  }
+  if(action==='clear-stock-search'&&role&&tab==='warehouse'){stockSearch='';render();return;}
  if((action==='copy'||action==='select-message')&&role==='Administrador'&&tab==='supply'){
   void supplierClipboard(id,action==='copy');return;
  }
@@ -838,7 +896,7 @@ document.addEventListener('click',e=>{
  request(async()=>{
   if(action==='logout'){
    const {error}=await db.auth.signOut();if(error)throw error;
-   role='';data=emptyData();draft={};approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
+   role='';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
   if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshWithdrawals();flash('Datos actualizados desde Supabase.');return;}
@@ -852,7 +910,7 @@ document.addEventListener('click',e=>{
    if(!matching){next('alerts');return;}
    focusedOrder=matching.orderId;
    const order=orderBy(matching.orderId);
-   if(matching.target==='adminReceive')filters.receiptStore='';
+   if(matching.target==='adminReceive'){filters.receiptStore='';filters.receiptStatus=order?.finalReceipt?'closed':'pending';}
    if(matching.target==='queue'&&(order?.approvedAt||order?.cancelledAt)){filters.historyDate='';next('history');}
    else next(matching.target);
    return;
@@ -864,12 +922,14 @@ document.addEventListener('click',e=>{
   }
   if(action==='send'&&!admin&&tab==='review'){
    const lines=chosen().map(p=>({id:p.id,requested:Number(draft[p.id].quantity),comment:draft[p.id].comment||''}));
-   await write('send',{id:crypto.randomUUID(),lines});draft={};tab='mine';flash('Solicitud enviada al administrador.');
+   const {today,tomorrow}=deliveryChoice();
+    if(![today,tomorrow].includes(neededOnDraft))return flash('La fecha cambió. Confirma si el pedido es para hoy o mañana.');
+    await write('send',{id:crypto.randomUUID(),lines,neededOn:neededOnDraft});draft={};neededOnDraft='';tab='mine';flash('Solicitud enviada al administrador.');
   }
   if(action==='approve'&&admin&&o&&!o.approvedAt){
    const amounts=Object.fromEntries(o.lines.map(l=>[l.id,approval[o.id]?.[l.id]?.skip?0:Number(approval[o.id]?.[l.id]?.amount??l.requested)]));
    if(Object.values(amounts).some(v=>!Number.isFinite(v)||v<0))return flash('Revisa las cantidades aprobadas.');
-   await write('approve',{id,amounts});delete approval[id];filters.supplyDate=day(o.at);tab='supply';flash('Pedido aprobado.');
+   await write('approve',{id,amounts});delete approval[id];filters.supplyDate=orderTargetDate(o);tab='supply';flash('Pedido aprobado.');
   }
   if(action==='cancel'&&admin&&o&&confirm('¿Cancelar esta solicitud pendiente? Quedará en el historial.')){
    await write('cancel',{id});flash('Solicitud cancelada.');
@@ -1047,7 +1107,7 @@ db?.auth.onAuthStateChange(event=>{
   recovery=true;
   setTimeout(()=>request(async()=>{await refresh();next('password');}),0);
  }
- if(event==='SIGNED_OUT'&&role){role='';data=emptyData();draft={};approval={};receiptDraft={};checklistDraft={};next('');}
+ if(event==='SIGNED_OUT'&&role){role='';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};next('');}
 });
 if(db)db.auth.getSession().then(({data:sessionData})=>{
  if(sessionData.session&&!recovery)request(async()=>{await refresh();next(tab);});
