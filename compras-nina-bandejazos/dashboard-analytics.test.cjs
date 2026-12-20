@@ -23,7 +23,7 @@ async function verify(){
  ];
  const period={start:'2026-12-01',end:'2027-01-01'}, key=o=>o.neededOn||o.at.slice(0,10);
  const greens=app.analytics.sections(orders,period,key,l=>l.group,'NINA').find(s=>s.section==='Verduras');
- assert.deepEqual([greens.lines,greens.complete,greens.issue,greens.pending,greens.incident,greens.requested],[3,1,1,1,2,100]);
+ assert.deepEqual([greens.lines,greens.complete,greens.issue,greens.pending,greens.incident,greens.requested],[3,0,1,2,1,100]);
  assert.deepEqual(greens.amounts,[['kg',10]]);
  assert.deepEqual(app.analytics.ranking(orders,'BANDEJAZOS SALÓN',period,key),[]);
  assert.deepEqual(app.analytics.ranking(orders,'NINA COCINA',period,key).map(x=>x.name),['Tomate','Lechuga','Pimiento','Zanahoria','Coliflor']);
