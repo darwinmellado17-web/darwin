@@ -78,6 +78,11 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 const db=window.supabase?.createClient('https://jhcofvowglppstxaixbh.supabase.co','sb_publishable_n3dXsjDECwekTrYiACfaWA_d9_x2RbU',{auth:{storageKey:'compras-nina-supabase-auth'}});
 const stores = ['NINA', 'BANDEJAZOS'];
 const areas = stores.flatMap(store => ['COCINA','BARRA','SALÓN'].map(area => ({id:store+' '+area, store, area})));
+const organicSupplier='ORGÁNICA CHOCCO';
+const marketLettuce='Mercado – lechugas';
+const organicName=name=>norm(name).replace(/\s+/g,' ').replace(/^micro[ -]+mix$/,'micromix').replace(/^tomates cherry$/,'tomate cherry').replace(/^lechugas\b/,'lechuga');
+const isLettuce=name=>/^lechuga(?:\s|$)/.test(organicName(name));
+const isOrganicProduct=name=>isLettuce(name)||['flores comestibles','micromix','tomate cherry'].includes(organicName(name));
 const groups = ['Verduras','Frutas','Pedido especial','Tubérculos','Riko Pollo','Carnes','Acuario','Abarrotes','Hielo'];
 const categories = ['Limpieza','Lácteos','Abarrotes','Licores y bebidas'];
 const emptyData=()=>({products:[],orders:[],alerts:[],members:{}});
@@ -182,8 +187,9 @@ function render(){
  }
 }
 let catalogSearch='',catalogGroup='';
-const catalogSections=[...groups.flatMap(g=>g==='Abarrotes'?['Abarrotes','Plásticos','Limpieza','Lácteos','Licores y bebidas']: [g])];
-function sectionFor(p){
+const catalogSections=groups.flatMap(g=>g==='Verduras'?['Verduras',organicSupplier]:g==='Abarrotes'?['Abarrotes','Plásticos','Limpieza','Lácteos','Licores y bebidas']:[g]);
+function sectionFor(p,{warehouse=false}={}){
+ if(!warehouse&&isOrganicProduct(p.name))return organicSupplier;
  if(p.group!=='Abarrotes')return p.group;
  const name=norm(p.name);
  if(/^(bowls?\b|envases?\b|bolsa blanca con asa\b|bolsa con asa\b)/.test(name))return 'Plásticos';
@@ -271,7 +277,7 @@ function warehouse(){
  const catalog=table(['Producto','Sección','Stock compartido',...(canEdit?['Acciones']:[])],items.map(p=>[
   esc(p.name)+(p.id==='c41b62c4-6926-453b-96b0-9ffa64ebce42'&&p.unit==='pqt'&&riceBagCost!==null
    ?'<br><small class="muted">Costo por bolsa: '+esc(pen(riceBagCost))+'</small>':''),
-  esc(sectionFor(p)),qty(stockOf(p.id))+' '+esc(p.unit),...(canEdit?[warehouseControls(p)]:[])]));
+  esc(sectionFor(p,{warehouse:true})),qty(stockOf(p.id))+' '+esc(p.unit),...(canEdit?[warehouseControls(p)]:[])]));
  const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
  const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto del catálogo<select name="product" required><option value="">Selecciona el insumo que vas a registrar</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">Usa este formulario solo para insumos que controlas en almacén. El ingreso suma al saldo; el conteo registra la cantidad física.</p></section>':'';
  const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
@@ -442,7 +448,11 @@ const meatSuppliers = new Map([
  ['solomillo de cerdo','Liseth Chanchos'], ['panceta de cerdo','Liseth Chanchos'],
  ['lomo fino','Lomo fino']
 ]);
-function supplierBlock(line,store){
+function supplierBlock(line,store,procurementDate){
+ if(isOrganicProduct(line.name)){
+  const sunday=new Date(procurementDate+'T00:00:00Z').getUTCDay()===0;
+  return sunday&&isLettuce(line.name)?marketLettuce:organicSupplier;
+ }
  if(line.group==='Verduras'||line.group==='Acuario')return line.group+' '+store;
  if(line.group==='Carnes'){
   const supplier=meatSuppliers.get(norm(line.name));
@@ -459,17 +469,19 @@ function supply(){
  const blocks=new Map();
  for(const o of purchasable.filter(o=>day(o.at)===selected)){
   for(const l of o.lines.filter(l=>buyQuantity(l)>0)){
-   const id=supplierBlock(l,o.store);
+   const id=supplierBlock(l,o.store,selected);
    if(!blocks.has(id)) blocks.set(id,new Map());
    const items=blocks.get(id);
    const unit=l.group==='Riko Pollo'&&/pecho|pechuga/i.test(l.name)&&/^jabas?$/i.test(l.unit)?'mallas':l.unit;
    const quantity=buyQuantity(l)*(unit!==l.unit?4:1);
    const product=unit!==l.unit?'Pecho':l.name;
-   const k=[product.toLowerCase(),unit,l.category].join('|');
+   const organic=isOrganicProduct(product);
+   const k=JSON.stringify(organic?[organicName(product),norm(unit)]:[product.toLowerCase(),unit,l.category]);
    const item=items.get(k)||{...l,name:product,unit,total:0};item.total+=quantity;items.set(k,item);
   }
  }
- const entries=Array.from(blocks).sort(([a],[b])=>groups.findIndex(g=>a.startsWith(g))-groups.findIndex(g=>b.startsWith(g)));
+ const blockRank=id=>id===organicSupplier?groups.indexOf('Verduras')+0.25:id===marketLettuce?groups.indexOf('Verduras')+0.5:groups.findIndex(g=>id.startsWith(g));
+ const entries=Array.from(blocks).sort(([a],[b])=>blockRank(a)-blockRank(b));
  const special=blocks.get('Pedido especial');
  if(special&&!blocks.has('Frutas')) entries.splice(Math.max(0,entries.findIndex(([id])=>id==='Pedido especial')),0,['Frutas',new Map()]);
  return '<h1>Pedidos para WhatsApp</h1><p class="muted">Los pedidos aparecen por la fecha en que los enviaron, no por la fecha en que los aprobaste.</p><section class="card"><label>Fecha de solicitud<input id="supplyDate" type="date" value="'+esc(selected)+'"></label>'+(dateButtons?'<div class="actions" style="margin-top:12px" aria-label="Fechas con pedidos aprobados"><strong>Fechas con pedidos aprobados:</strong>'+dateButtons+'</div>':'')+'</section>'+
