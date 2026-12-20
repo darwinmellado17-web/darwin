@@ -31,7 +31,7 @@ const pedidosAnalytics = (() => {
     if(!approved)continue;
     const section=sectionOf(l)||'Sin sección';
     const entry=entries.get(section)||{section,orders:new Set(),lines:0,requested:0,amounts:new Map(),reviewed:0,complete:0,issue:0,incident:0,pending:0};
-    const accepted=Math.min(approved,Math.max(0,milli(l.received)-fromStock));
+    const accepted=Math.min(approved,Math.max(0,milli(l.received)));
     const evidence=(l.events||[]).filter(e=>typeof e.good==='number');
     const difference=evidence.some(e=>milli(e.bad)>0||milli(e.missing)>0||e.kind==='Entrega no realizada'||e.note==='No llegó el pedido');
     const full=accepted>=approved;
