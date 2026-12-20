@@ -16,15 +16,17 @@ async function verify(){
  const product=(name,props={})=>({name,unit:'kg',group:'Verduras',requested:4,approved:4,price:10,...props});
  const orders=[
   {id:'o1',store:'NINA',area:'NINA COCINA',at,neededOn:'2026-12-21',approvedAt,lines:[product('Tomate',{received:3,events:[{good:3,missing:1}]}),product('Lechuga',{group:'ORGÁNICA CHOCCO',unit:'und',received:4}),product('Pimiento'),product('Zanahoria',{fromStock:4,received:4})]},
-  {id:'o2',store:'NINA',area:'NINA BARRA',at:prior,approvedAt,lines:[product('Limón',{received:4,fromStock:2,events:[{good:0,missing:2},{good:2}]})]},
+  {id:'o2',store:'NINA',area:'NINA BARRA',at:prior,approvedAt,lines:[product('Limón',{received:4,fromStock:2,events:[{good:2,missing:2},{good:2}]})]},
   {id:'o3',store:'BANDEJAZOS',area:'BANDEJAZOS COCINA',at,approvedAt,lines:[product('Arroz',{group:'Abarrotes',received:4})]},
   {id:'pending',store:'NINA',area:'NINA COCINA',at,lines:[product('Coliflor',{approved:0})]},
   {id:'cancelled',store:'BANDEJAZOS',area:'BANDEJAZOS SALÓN',at,cancelledAt:at,lines:[product('No contar')]},
  ];
  const period={start:'2026-12-01',end:'2027-01-01'}, key=o=>o.neededOn||o.at.slice(0,10);
  const greens=app.analytics.sections(orders,period,key,l=>l.group,'NINA').find(s=>s.section==='Verduras');
- assert.deepEqual([greens.lines,greens.complete,greens.issue,greens.pending,greens.incident,greens.requested],[3,1,1,1,2,100]);
+ assert.deepEqual([greens.lines,greens.complete,greens.issue,greens.pending,greens.incident,greens.requested],[3,1,1,1,1,100]);
  assert.deepEqual(greens.amounts,[['kg',10]]);
+ const uncertain=app.analytics.sections([{...orders[1],lines:[product('Limón',{received:2,fromStock:2,events:[{good:2,missing:2}]})]}],period,key,l=>l.group,'NINA')[0];
+ assert.deepEqual([uncertain.complete,uncertain.issue,uncertain.pending,uncertain.requested],[0,0,1,20]);
  assert.deepEqual(app.analytics.ranking(orders,'BANDEJAZOS SALÓN',period,key),[]);
  assert.deepEqual(app.analytics.ranking(orders,'NINA COCINA',period,key).map(x=>x.name),['Tomate','Lechuga','Pimiento','Zanahoria','Coliflor']);
  const dec20={start:'2026-12-20',end:'2026-12-21'};

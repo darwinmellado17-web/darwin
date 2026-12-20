@@ -31,18 +31,20 @@ const pedidosAnalytics = (() => {
     if(!approved)continue;
     const section=sectionOf(l,o)||'Sin sección';
     const entry=entries.get(section)||{section,orders:new Set(),lines:0,requested:0,amounts:new Map(),reviewed:0,complete:0,issue:0,incident:0,pending:0};
+    // Receipts show combined quantities when stock and supplier cover the same line.
     const accepted=Math.min(approved,Math.max(0,milli(l.received)-fromStock));
+    const mixed=fromStock>0;
     const evidence=(l.events||[]).filter(e=>typeof e.good==='number');
     const difference=evidence.some(e=>milli(e.bad)>0||milli(e.missing)>0||e.kind==='Entrega no realizada'||e.note==='No llegó el pedido');
     const full=accepted>=approved;
-    const issue=!full&&(difference||milli(l.waived)>0||Boolean(o.finalReceipt));
+    const issue=!full&&!mixed&&(difference||milli(l.waived)>0||Boolean(o.finalReceipt));
     entry.lines++;
     entry.orders.add(o.id);
     entry.requested+=approved/1000*amount(l.price);
     entry.amounts.set(l.unit,(entry.amounts.get(l.unit)||0)+approved);
     if(full)entry.complete++;
     if(issue)entry.issue++;
-    if(difference||issue)entry.incident++;
+    if((!mixed&&difference)||issue)entry.incident++;
     if(!full&&!issue)entry.pending++;
     entry.reviewed=entry.complete+entry.issue;
     entries.set(section,entry);
