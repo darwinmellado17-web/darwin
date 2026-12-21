@@ -80,11 +80,11 @@ const db=window.supabase?.createClient('https://jhcofvowglppstxaixbh.supabase.co
 const stores = ['NINA', 'BANDEJAZOS'];
 const areas = stores.flatMap(store => ['COCINA','BARRA','SALÓN'].map(area => ({id:store+' '+area, store, area})));
 const organicSupplier='ORGÁNICA CHOCCO';
-const marketLettuce='Mercado – lechugas';
+const sundayLettuceGroup='Abarrotes';
 const organicName=name=>norm(name).replace(/\s+/g,' ').replace(/^micro[ -]+mix$/,'micromix').replace(/^tomates cherry$/,'tomate cherry').replace(/^lechugas\b/,'lechuga');
 const isLettuce=name=>/^lechuga(?:\s|$)/.test(organicName(name));
 const isOrganicProduct=name=>isLettuce(name)||['flores comestibles','micromix'].includes(organicName(name))||/^tomates? cherry(?:$|\s*\()/.test(organicName(name));
-const groups = ['Verduras','Frutas','Pedido especial','Tubérculos','Riko Pollo','Carnes','Acuario','Abarrotes','Hielo'];
+const groups = ['Verduras','Frutas','Pedido especial','Tubérculos','Riko Pollo','Carnes','Productos selváticos','Acuario','Abarrotes','Hielo'];
 const categories = ['Limpieza','Lácteos','Abarrotes','Licores y bebidas'];
 const emptyData=()=>({products:[],orders:[],alerts:[],members:{}});
 let data=emptyData(), role='', tab='', draft={}, approval={}, receiptDraft={}, notice='';
@@ -479,7 +479,7 @@ const meatSuppliers = new Map([
 function supplierBlock(line,store,procurementDate){
  if(isOrganicProduct(line.name)){
   const sunday=new Date(procurementDate+'T00:00:00Z').getUTCDay()===0;
-  return sunday&&isLettuce(line.name)?marketLettuce:organicSupplier;
+  return sunday&&isLettuce(line.name)?sundayLettuceGroup:organicSupplier;
  }
  if(line.group==='Verduras'||line.group==='Acuario')return line.group+' '+store;
  if(line.group==='Carnes'){
@@ -508,7 +508,7 @@ function supply(){
    const item=items.get(k)||{...l,name:product,unit,total:0};item.total+=quantity;items.set(k,item);
   }
  }
- const blockRank=id=>id===organicSupplier?groups.indexOf('Verduras')+0.25:id===marketLettuce?groups.indexOf('Verduras')+0.5:groups.findIndex(g=>id.startsWith(g));
+ const blockRank=id=>id===organicSupplier?groups.indexOf('Verduras')+0.25:groups.findIndex(g=>id.startsWith(g));
  const entries=Array.from(blocks).sort(([a],[b])=>blockRank(a)-blockRank(b));
  const special=blocks.get('Pedido especial');
  if(special&&!blocks.has('Frutas')) entries.splice(Math.max(0,entries.findIndex(([id])=>id==='Pedido especial')),0,['Frutas',new Map()]);
