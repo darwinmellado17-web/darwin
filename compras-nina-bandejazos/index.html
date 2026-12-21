@@ -70,6 +70,17 @@ body[data-brand="bandejazos"] :focus-visible{outline-color:#657517}
 .reg-line form{margin:10px 0 0}
 .missing-check{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;width:max-content;max-width:100%;font-weight:650}.missing-check input{width:20px;height:20px;margin:0;accent-color:#8f243f;flex:none}
 .stock-filters{margin:0 0 12px}.stock-filters button{min-height:44px;font-weight:650}.stock-filters .in-stock[aria-pressed="true"]{background:#176045;border-color:#176045;color:white}.stock-filters .out-of-stock[aria-pressed="true"]{background:#8f243f;border-color:#8f243f;color:white}
+.warehouse-dashboard .stock-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.warehouse-dashboard .stock-filters button{text-align:left;padding:9px 10px;line-height:1.2}
+.stock-filters .stock-counter{display:block;font-size:1.6rem;font-weight:800;font-variant-numeric:tabular-nums}
+.warehouse-shortcuts{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 14px}.warehouse-shortcuts a{color:#842038;padding:5px 0}
+.warehouse-category{font-size:1rem;margin:16px 0 7px}
+.warehouse-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:8px}
+.warehouse-tile{display:flex;flex-direction:column;align-items:flex-start;border:1px solid #e5dcd2;border-radius:11px;background:#fffdf9;padding:10px;min-width:0;overflow-wrap:anywhere}
+.warehouse-tile h4{font-size:.92rem;margin:0;line-height:1.25}
+.warehouse-amount{margin-top:auto;padding-top:5px;color:#176045;font-size:1.35rem;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.2}.warehouse-amount small{font-size:.82rem;color:#65545a;font-weight:650}.warehouse-tile.is-out .warehouse-amount{color:#8f243f}
+.warehouse-tile details{width:100%;margin:4px 0 0}.warehouse-tile details[open]{border-top:1px solid #e5dcd2;padding-top:5px}.warehouse-tile form{display:grid;gap:6px;margin:8px 0}.warehouse-tile input,.warehouse-tile button{width:100%;min-width:0}.warehouse-tile summary{font-size:.84rem;color:#65545a;padding:5px 0}
+@media(max-width:540px){.warehouse-dashboard{padding:12px}.warehouse-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
 <header><div class="brand"><div class="brand-logos"><img class="logo-nina" src="./logo-nina.png" alt="NINA Fuego y Sabor" width="420" height="205"><img class="logo-bandejazos" src="./logo-bandejazos.png" alt="BANDEJAZOS Cocina Popular" width="360" height="298"></div><strong>Compras y recepción</strong></div><div id="session"></div></header>
 <main id="app"></main>
@@ -257,7 +268,7 @@ async function refreshWithdrawals(){
 }
 function withdrawalsPanel(items){
  if(!withdrawalAccess())return '';
- const opening='<section class="card"><h2>Retiros de Almacén</h2><p>Para lo que ya tenemos en stock. No se envía nada al proveedor.</p>';
+ const opening='<section class="card" id="warehouse-withdrawals"><h2>Retiros de Almacén</h2><p>Para lo que ya tenemos en stock. No se envía nada al proveedor.</p>';
  if(withdrawalLoadError)return opening+'<p>No se pudieron cargar los retiros. Pulsa Actualizar.</p></section>';
  if(!withdrawalRows)return opening+'<p>Cargando retiros…</p></section>';
  const products=items.filter(p=>Number(stockOf(p.id))>0&&(divisibleUnit(p.unit)||Number(stockOf(p.id))>=1));
@@ -292,21 +303,34 @@ function warehouse(){
  const registered=(data.warehouseProducts||data.products).filter(p=>Object.prototype.hasOwnProperty.call(data.stock||{},p.id));
  const visible=admin?registered:registered.filter(p=>Number(stockOf(p.id))>0);
  const available=visible.filter(p=>Number(stockOf(p.id))>0);
- const soldOut=admin?visible.filter(p=>stockOf(p.id)!=null&&Number(stockOf(p.id))===0):[];
+ const soldOut=admin?visible.filter(p=>data.stock[p.id]!=null&&Number(data.stock[p.id])===0):[];
  const selected=admin&&stockStatus==='out'?soldOut:available;
  const items=selected.filter(p=>norm(p.name).includes(norm(stockSearch)));
  const stockFilters=admin?'<div class="row stock-filters" role="group" aria-label="Estado del stock">'+[
   ['available','in-stock','Con stock',available.length],['out','out-of-stock','Agotados',soldOut.length]
- ].map(([id,color,label,count])=>'<button type="button" class="'+color+'" aria-pressed="'+(stockStatus===id)+'" data-action="stock-status" data-id="'+id+'">'+label+' ('+count+')</button>').join('')+'</div>':'';
+ ].map(([id,color,label,count])=>'<button type="button" class="'+color+'" aria-pressed="'+(stockStatus===id)+'" data-action="stock-status" data-id="'+id+'"><span class="stock-counter">'+count+'</span>'+label+'</button>').join('')+'</div>':'';
  const riceSack=data.products.find(p=>p.id==='38959742-8f2d-4cb1-a237-b22e81831335'&&p.unit==='saco');
  const riceSackCost=Number(riceSack?price(riceSack):NaN);
  const riceBagCost=riceSackCost>0?riceSackCost/45*5:null;
- const catalog=table(['Producto','Sección','Stock compartido',...(canEdit?['Acciones']:[])],items.map(p=>[
-  esc(p.name)+(p.id==='c41b62c4-6926-453b-96b0-9ffa64ebce42'&&p.unit==='pqt'&&riceBagCost!==null
-   ?'<br><small class="muted">Costo por bolsa: '+esc(pen(riceBagCost))+'</small>':''),
-  esc(sectionFor(p,{warehouse:true})),qty(stockOf(p.id))+' '+esc(p.unit),...(canEdit?[warehouseControls(p)]:[])]));
+
+ const bagCost=p=>p.id==='c41b62c4-6926-453b-96b0-9ffa64ebce42'&&p.unit==='pqt'&&riceBagCost!==null
+   ?'<small class="muted">Costo por bolsa: '+esc(pen(riceBagCost))+'</small>':'';
+ const bySection=new Map();
+ if(admin)for(const p of items.slice().sort((a,b)=>a.name.localeCompare(b.name,'es'))){
+  const section=sectionFor(p,{warehouse:true})||'Otros';
+  if(!bySection.has(section))bySection.set(section,[]);
+  bySection.get(section).push(p);
+ }
+ const catalog=admin?[...bySection].sort(([a],[b])=>a.localeCompare(b,'es')).map(([section,products])=>
+  '<h3 class="warehouse-category">'+esc(section)+'</h3><div class="warehouse-grid">'+products.map(p=>
+   '<article class="warehouse-tile'+(stockStatus==='out'?' is-out':'')+'"><h4>'+esc(p.name)+'</h4>'+
+   '<div class="warehouse-amount">'+qty(stockOf(p.id))+' <small>'+esc(p.unit)+'</small></div>'+
+   bagCost(p)+(canEdit?warehouseControls(p):'')+'</article>'
+  ).join('')+'</div>'
+ ).join(''):table(['Producto','Sección','Stock compartido'],items.map(p=>[
+  esc(p.name)+(bagCost(p)?'<br>'+bagCost(p):''),esc(sectionFor(p,{warehouse:true})),qty(stockOf(p.id))+' '+esc(p.unit)]));
  const selector=data.products.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' ('+esc(p.unit)+')</option>').join('');
- const form=selector?'<section class="card"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto del catálogo<select name="product" required><option value="">Selecciona el insumo que vas a registrar</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">Usa este formulario solo para insumos que controlas en almacén. El ingreso suma al saldo; el conteo registra la cantidad física.</p></section>':'';
+ const form=selector?'<section class="card" id="warehouse-entry"><h2>Ingreso o conteo</h2><form class="row" data-warehouse="manual"><label>Producto del catálogo<select name="product" required><option value="">Selecciona el insumo que vas a registrar</option>'+selector+'</select></label><label>Movimiento<select name="movement"><option value="entry">Ingreso de compra</option><option value="count">Registrar stock físico</option></select></label><label>Cantidad<input type="number" name="quantity" min="0" step="0.001" required></label><label>Motivo o referencia<input name="reason" maxlength="500" required></label><button class="primary">Guardar movimiento</button></form><p class="muted">Usa este formulario solo para insumos que controlas en almacén. El ingreso suma al saldo; el conteo registra la cantidad física.</p></section>':'';
  const deliveries=data.orders.filter(o=>o.approvedAt&&!o.finalReceipt&&!o.cancelledAt).slice().reverse().map(o=>{
   const lines=o.lines.filter(l=>buyQuantity(l)>0&&stockOf(l.id)>0&&!l.events?.length&&data.products.some(p=>p.id===l.id&&p.unit===l.unit));
   if(!lines.length)return '';
@@ -317,7 +341,8 @@ function warehouse(){
  const opening=admin?(data.openingWarehouse||[]):[];
  const openingCard=opening.length?'<section class="card"><h2>Conteo inicial: por contar</h2><p class="muted">El cero es provisional. Esta lista no representa el stock real ni genera alertas.</p>'+
  table(['Producto','Cantidad provisional','Estado'],opening.map(p=>[esc(p.name),'0','Por contar']))+'</section>':'';
- const stockCard='<section class="card"><h2>'+(admin?'Stock registrado':'Disponible en almacén')+'</h2>'+stockFilters+'<form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button>'+(stockSearch?'<button type="button" data-action="clear-stock-search">Ver todos</button>':'')+'</form>'+
+ const stockCard='<section class="card'+(admin?' warehouse-dashboard':'')+'"><h2>'+(admin?'Existencias de almacén':'Disponible en almacén')+'</h2>'+
+ (admin?'<div class="warehouse-shortcuts"><a href="#warehouse-withdrawals">Ver retiros</a>'+(form?'<a href="#warehouse-entry">Registrar ingreso o conteo</a>':'')+'</div>':'')+stockFilters+'<form id="stockSearchForm" class="row"><label>Buscar en almacén<input name="query" type="search" value="'+esc(stockSearch)+'"></label><button>Buscar</button>'+(stockSearch?'<button type="button" data-action="clear-stock-search">Ver todos</button>':'')+'</form>'+
  (items.length?catalog:selected.length?'<p>No hay productos que coincidan con la búsqueda.</p>':admin&&stockStatus==='out'?'<p>No hay productos agotados registrados.</p>':'<p>No hay productos con stock disponible.</p>')+'</section>';
  const hidden=canEdit?(data.hiddenWarehouseItems||[]):[];
  const hiddenCard=hidden.length?'<section class="card"><details><summary>Productos retirados de Almacén</summary>'+hidden.map(p=>'<p><strong>'+esc(p.name)+'</strong> · '+esc(p.unit)+'</p>'+warehouseEditForm(p,'restore','','Restaurar en Almacén')).join('')+'</details></section>':'';
