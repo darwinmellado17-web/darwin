@@ -142,9 +142,10 @@ const groups = ['Verduras','Frutas','Pedido especial','Tubérculos','Riko Pollo'
 const categories = ['Limpieza','Lácteos','Abarrotes','Licores y bebidas'];
 const emptyData=()=>({products:[],orders:[],alerts:[],members:{}});
 let data=emptyData(), role='', tab='', draft={}, approval={}, receiptDraft={}, notice='';
-let profileName='',preferredBrand='general';
+let profileName='',preferredBrand='general',staffDirectory={},staffReady=false,staffEmail='';
 const cleanName=value=>typeof value==='string'?value.trim().replace(/\s+/g,' ').slice(0,80):'';
-function setProfile(user){const metadata=user?.user_metadata||{};profileName=cleanName(metadata.display_name)||cleanName(metadata.full_name)||cleanName(metadata.name);}
+function setProfile(user){staffEmail=String(user?.email||'').trim().toLowerCase();profileName='';staffDirectory={};staffReady=false;}
+async function refreshStaff(){try{const names=await rpc('compras_staff_names');profileName=cleanName(names.ownName);staffDirectory=names.directory||{};staffReady=true;}catch(e){staffReady=false;profileName='';staffDirectory={};}}
 function currentBrand(){return area()?.store.toLowerCase()||(role?preferredBrand:'general');}
 let busy=false;
 async function request(fn){
@@ -164,6 +165,7 @@ async function refresh(){
  const snapshot=await rpc('compras_snapshot');
  if(role&&role!==snapshot.role){draft={};neededOnDraft='';approval={};receiptDraft={};tab='';preferredBrand='general';}
  data=snapshot;role=snapshot.role;
+ await refreshStaff();
  if(!tab)tab=initialTab();
 }
 async function write(action,payload={}){
@@ -263,7 +265,7 @@ function home(){
  '<button class="nina" data-action="home-brand" data-id="nina" aria-pressed="'+(brand==='nina')+'"><span class="nina-mark" aria-hidden="true"></span>NINA</button>'+
  '<button class="bandejazos" data-action="home-brand" data-id="bandejazos" aria-pressed="'+(brand==='bandejazos')+'"><img src="./logo-bandejazos.png" alt="">BANDEJAZOS</button></div>';
  return '<section class="card home-cover '+brand+'"><span class="eyebrow">PEDIDOS · '+esc(local)+'</span><h1>'+title+'</h1><p>¿Qué haremos hoy?</p></section>'+choices+
- (!profileName?'<section class="card home-profile-prompt"><h2>Personaliza tu saludo</h2><form id="profile"><label>Tu nombre<input name="displayName" autocomplete="name" maxlength="80" required placeholder="Escribe tu nombre"></label><button class="primary">Guardar nombre</button></form></section>':'')+
+ (!profileName?'<section class="card home-profile-prompt"><h2>Nombre pendiente</h2><p>'+ (admin?'Registra tu nombre desde Accesos.':'El administrador registrará tu nombre en Accesos.')+'</p>'+(admin?button('Ir a Accesos','tab','access',true):'')+'</section>':'')+
  '<p class="home-intro"><strong>No te olvides:</strong> '+(reviewer?'revisar las recepciones y descargar los pedidos recibidos.':'revisar los pedidos que harás y descargar los pedidos recibidos.')+'</p>'+
  '<div class="home-tasks">'+
  (admin?task(pending,'Pedidos por revisar','Solicitudes pendientes de aprobación.','tab','queue')+task(awaiting,'Pedidos por recibir','Entregas pendientes de conformidad.','tab','adminReceive'):
@@ -271,18 +273,15 @@ function home(){
  '<section class="card home-task"><h2>Preparar pedido</h2><p class="muted">Revisa qué necesitas solicitar para tu área.</p>'+button('Nuevo pedido','tab','new',true)+'</section>'+task(pending,'Mis pedidos','Solicitudes por aprobar.','tab','mine')+task(awaiting,'Por recibir','Revisa las entregas pendientes.','tab','receive'))+
  '<section class="card home-task"><span class="counter">'+receipts.length+'</span><h2>Pedidos recibidos</h2><p class="muted">Descarga en Excel las recepciones registradas'+(own?' de tu área':'')+'.</p><button type="button" data-action="export-received"'+(receipts.length?'':' disabled')+'>Descargar Excel</button></section></div>';
 }
-function profile(){
- return '<section class="card profile-panel"><h1>Mi perfil</h1><p class="muted">Este nombre aparecerá en tu saludo. No cambia tus permisos.</p><form id="profile"><label>Nombre<input name="displayName" maxlength="80" autocomplete="name" value="'+esc(profileName)+'" required></label><button class="primary">Guardar nombre</button></form></section>';
-}
 function render(){
  document.body.dataset.brand=currentBrand();
- session.innerHTML=role?'<p class="session-welcome">'+(profileName?'Hola, '+esc(profileName):'Mi cuenta')+'</p><div class="row">'+areaLabel(role)+button('Mi perfil','profile')+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
+ session.innerHTML=role?'<p class="session-welcome">'+(profileName?'Hola, '+esc(profileName):'Mi cuenta')+'</p><div class="row">'+areaLabel(role)+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
  if(!role){
   app.innerHTML='<section class="card login"><h1>Ingresar</h1><p class="muted">Usa el correo asignado a tu acceso.</p><form id="login"><label>Correo<input type="email" name="email" autocomplete="username" required></label><label>Contraseña<input type="password" name="password" autocomplete="current-password"></label><div class="actions"><button class="primary" name="mode" value="login">Ingresar</button><button name="mode" value="register">Crear cuenta</button><button name="mode" value="reset">Recuperar contraseña</button></div></form>'+(notice?'<p role="status">'+esc(notice)+'</p>':'')+'</section>';
   return;
  }
  const nav = tabsForRole().map(([id,label])=>'<button data-action="tab" data-id="'+id+'"'+(id===tab?' class="active" aria-current="page"':'')+'>'+label+(id==='adminReceive'&&data.orders.some(readyToClose)?' ('+data.orders.filter(readyToClose).length+')':'')+'</button>').join('');
- const views={home,profile,password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,checklist,regularize,warehouse,history,dashboard,prices,access};
+ const views={home,password,alerts,new:catalog,review,mine:mine,receive,queue,supply,adminReceive,checklist,regularize,warehouse,history,dashboard,prices,access};
  app.innerHTML='<nav aria-label="Secciones">'+nav+'</nav>'+(notice?'<div class="notice" role="status">'+esc(notice)+'</div>':'')+views[tab]();
  if(tab==='new')applyCatalogFilters();
  if(tab==='prices')filterPrices();
@@ -764,10 +763,16 @@ function prices(){
  entries.map(([name,products],i)=>'<section class="card catalog-section" data-price-section id="price-section-'+i+'"><h2>'+esc(name)+'</h2>'+table(['Producto','Grupo','Precio vigente','Administrar'],products.map(p=>[esc(p.name)+' · '+esc(p.unit),esc(p.group),price(p)==null?'Pendiente de precio':pen(price(p)),'<details><summary>Editar y ver precios</summary><form data-product="'+p.id+'">'+productFields(p)+'<button>Guardar cambios</button></form>'+p.prices.slice().reverse().map(v=>'<p>'+time(v.at)+' · '+pen(v.price)+'</p>').join('')+button('Quitar del catálogo','archive',p.id)+'</details>']))+'</section>').join('');
 }
 function access(){
- const accountCard=(id,email,description='')=>'<section class="card"'+areaColorAttr(id)+'><h2>'+areaLabel(id)+'</h2>'+(description?'<p class="muted">'+description+'</p>':'')+
- '<form class="row" data-member="'+esc(id)+'"><label>Correo de acceso<input name="email" type="email" required value="'+esc(email)+'"></label><button>Guardar</button>'+
- (email?button('Eliminar acceso','remove-access',id):'')+'</form></section>';
- return '<h1>Accesos</h1><p>Asigna un correo a cada acceso de la app.</p><div class="grid">'+
+ if(!staffReady)return '<h1>Accesos</h1><p class="notice">No se pudo cargar el directorio. Pulsa Actualizar para continuar. No se ha cambiado ningún acceso.</p>';
+ const accountCard=(id,email,description='')=>{
+  const own=id==='Administrador', name=staffDirectory[id]||'';
+  return '<section class="card"'+areaColorAttr(id)+'><h2>'+areaLabel(id)+'</h2>'+(description?'<p class="muted">'+description+'</p>':'')+
+  '<form data-member="'+esc(id)+'" data-expected-email="'+esc(email||'')+'" data-original-name="'+esc(name)+'"><label>Nombre del colaborador<input name="displayName" type="text" maxlength="80" autocomplete="off" required value="'+esc(name)+'" placeholder="Nombre y apellido"></label>'+
+  '<label style="margin:10px 0">Correo de acceso<input name="email" type="email" required value="'+esc(email||'')+'"'+(own?' readonly':'')+'></label><div class="actions"><button class="primary">Guardar</button>'+
+  (email&&!own?button('Eliminar acceso','remove-access',id):'')+'</div></form></section>';
+ };
+ return '<h1>Accesos</h1><p>Registra el nombre y correo de cada colaborador. Si alguien se retira, reemplaza ambos datos o elimina su acceso. El historial de pedidos se conserva.</p><div class="grid">'+
+ accountCard('Administrador',staffEmail,'Tu nombre en la pantalla de inicio. El correo de administrador no cambia aquí.')+
  accountCard('CONTROL',data.controlEmail,'Puede revisar las recepciones de ambos locales. La conformidad final la da el administrador.')+
  areas.map(a=>accountCard(a.id,data.members[a.id])).join('')+'</div>';
 }
@@ -919,6 +924,9 @@ async function registerReceipt(o,action){
 }
 document.addEventListener('input',e=>{
  const t=e.target,{draft:field,id,approve,receipt,order,line,checkField,checkOrder,checkLine,checkPending}=t.dataset;
+ if(t.name==='email'&&t.form?.dataset.member&&t.value.trim().toLowerCase()!==t.form.dataset.expectedEmail.toLowerCase()){
+  const name=t.form.elements.namedItem('displayName');if(name&&name.value===t.form.dataset.originalName)name.value='';
+ }
  if(checkField&&tab==='checklist'&&area()){
   const pending=Number(checkPending),o=orderBy(checkOrder),l=o?.lines.find(l=>l.id===checkLine);
   if(!ownOpenReceipt(o)||!l||balance(l)!==pending)return;
@@ -1013,11 +1021,10 @@ document.addEventListener('click',e=>{
  request(async()=>{
   if(action==='logout'){
    const {error}=await db.auth.signOut();if(error)throw error;
-   role='';profileName='';preferredBrand='general';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
+   role='';setProfile(null);preferredBrand='general';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
   if(action==='home-brand'&&tab==='home'&&(role==='Administrador'||isReviewer())&&['nina','bandejazos'].includes(id)){preferredBrand=id;render();return;}
-  if(action==='profile'){next('profile');return;}
   if(action==='export-received'){exportReceived();return;}
   if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshWithdrawals();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
@@ -1114,12 +1121,11 @@ document.addEventListener('click',e=>{
    return;
   }
   if(action==='clear-price-search'&&admin){priceSearch='';document.querySelector('#priceSearchForm input').value='';filterPrices();return;}
-  if(action==='remove-access'&&admin){
+  if(action==='remove-access'&&admin&&tab==='access'&&staffReady&&id!=='Administrador'){
    const email=id==='CONTROL'?data.controlEmail:data.members[id];
    if(!email||!confirm('¿Eliminar el acceso de '+email+' a '+id+'? Sus registros se conservarán.'))return;
-   if(id==='CONTROL')data=await rpc('compras_set_control_access',{candidate:'',expected:email});
-   else await write('members',{area:id,email:''});
-   flash('Acceso eliminado.');return;
+   await rpc('compras_save_staff_access',{p_access:id,p_email:'',p_name:'',p_expected_email:email});
+   await refresh();flash('Acceso eliminado.');return;
   }
   if(action==='export'&&admin)exportData();
  });
@@ -1148,12 +1154,6 @@ document.addEventListener('submit',e=>{
    try{await refresh();next(tab);}
    catch(err){await db.auth.signOut({scope:'local'});throw err;}
    return;
-  }
-  if(form.id==='profile'&&role){
-   const name=cleanName(values.get('displayName'));
-   if(!name)return flash('Escribe tu nombre.');
-   const {data:authData,error}=await db.auth.updateUser({data:{display_name:name}});if(error)throw error;
-   setProfile(authData.user);tab='home';flash('Nombre guardado en tu cuenta.');return;
   }
   if(form.id==='password'&&role){
    const {error}=await db.auth.updateUser({password:values.get('password')});if(error)throw error;
@@ -1199,11 +1199,12 @@ document.addEventListener('submit',e=>{
    flash(issue?'Entrega registrada. Stock y lista del proveedor actualizados.':'Movimiento registrado.');return;
   }
   if(form.dataset.member){
-   const email=values.get('email').trim();
-   if(!email)return flash('Escribe un correo o usa Eliminar acceso.');
-   if(form.dataset.member==='CONTROL')data=await rpc('compras_set_control_access',{candidate:email,expected:data.controlEmail||''});
-   else await write('members',{area:form.dataset.member,email});
-   flash('Acceso actualizado.');
+   if(tab!=='access'||!staffReady)return;
+   const email=String(values.get('email')||'').trim().toLowerCase(),name=cleanName(values.get('displayName')),expected=form.dataset.expectedEmail||'';
+   if(!email||!name)return flash('Escribe el nombre y el correo del colaborador.');
+   if(expected&&email!==expected&&!confirm('¿Reemplazar el acceso de '+expected+' por '+email+'? El acceso anterior se retirará y el historial se conservará.'))return;
+   await rpc('compras_save_staff_access',{p_access:form.dataset.member,p_email:email,p_name:name,p_expected_email:expected});
+   await refresh();flash('Nombre y acceso actualizados.');return;
   }
   if(form.dataset.product){
    const product=Object.fromEntries(values);
@@ -1234,16 +1235,16 @@ db?.auth.onAuthStateChange((event,authSession)=>{
   recovery=true;setProfile(authSession?.user);
   setTimeout(()=>request(async()=>{await refresh();next('password');}),0);
  }
- if(event==='SIGNED_OUT'){profileName='';preferredBrand='general';if(role){role='';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};next('');}}
+ if(event==='SIGNED_OUT'){setProfile(null);preferredBrand='general';if(role){role='';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};next('');}}
 });
 if(db)db.auth.getSession().then(({data:sessionData})=>{
  if(sessionData.session&&!recovery)request(async()=>{setProfile(sessionData.session.user);await refresh();next(tab);});
 });
 setInterval(()=>{
- if(!role||busy||document.hidden||tab==='profile')return;
+ if(!role||busy||document.hidden)return;
  const active=document.activeElement;
  if(active&&['INPUT','TEXTAREA','SELECT'].includes(active.tagName))return;
- request(async()=>{const before=JSON.stringify(data);await refresh();if(JSON.stringify(data)!==before)render();});
+ request(async()=>{const before=JSON.stringify([data,profileName,staffDirectory,staffReady]);await refresh();if(JSON.stringify([data,profileName,staffDirectory,staffReady])!==before)render();});
 },12000);
 </script></body></html>
 
