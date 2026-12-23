@@ -687,12 +687,13 @@ function home(){
  const choices=own?'':'<div class="row split home-intro"><p class="muted">Acceso a ambos locales.</p>'+button('Cambiar local','choose-local')+'</div>';
  return '<section class="card home-cover '+brand+'"><span class="eyebrow">PEDIDOS · '+esc(local)+'</span><h1>'+title+'</h1><p>¿Qué haremos hoy?</p></section>'+choices+
  (!profileName?'<section class="card home-profile-prompt"><h2>Nombre pendiente</h2><p>'+ (admin?'Registra tu nombre desde Accesos.':'El administrador registrará tu nombre en Accesos.')+'</p>'+(admin?button('Ir a Accesos','tab','access',true):'')+'</section>':'')+
- '<p class="home-intro"><strong>No te olvides:</strong> '+(reviewer?'revisar las recepciones y descargar los pedidos recibidos.':'revisar los pedidos que harás y descargar los pedidos recibidos.')+'</p>'+
+ '<p class="home-intro"><strong>No te olvides:</strong> '+(admin?'revisar los pedidos que harás y descargar los pedidos recibidos.':reviewer?'revisar las recepciones de ambos locales.':'revisar los pedidos que harás y las recepciones de tu área.')+'</p>'+
  '<div class="home-tasks">'+
  (admin?task(pending,'Pedidos por revisar','Solicitudes pendientes de aprobación.','tab','queue')+task(awaiting,'Pedidos por recibir','Entregas pendientes de conformidad.','tab','adminReceive'):
  reviewer?task(awaiting,'Recepciones pendientes','Revisa las entregas de ambos locales.','tab','adminReceive'):
  '<section class="card home-task"><h2>Preparar pedido</h2><p class="muted">Revisa qué necesitas solicitar para tu área.</p>'+button('Nuevo pedido','tab','new',true)+'</section>'+task(pending,'Mis pedidos','Solicitudes por aprobar.','tab','mine')+task(awaiting,'Por recibir','Revisa las entregas pendientes.','tab','receive'))+
- '<section class="card home-task"><span class="counter">'+receipts.length+'</span><h2>Pedidos recibidos</h2><p class="muted">Descarga en Excel las recepciones registradas'+(own?' de tu área':'')+'.</p><button type="button" data-action="export-received"'+(receipts.length?'':' disabled')+'>Descargar Excel</button></section></div>';
+ '<section class="card home-task"><span class="counter">'+receipts.length+'</span><h2>Pedidos recibidos</h2><p class="muted">'+(admin?'Descarga en Excel las recepciones registradas.':reviewer?'Revisa las recepciones registradas de ambos locales.':'Consulta las recepciones registradas de tu área.')+'</p>'+
+ (admin?'<button type="button" data-action="export-received"'+(receipts.length?'':' disabled')+'>Descargar Excel</button>':button(reviewer?'Revisar recepciones':'Ver mis pedidos','tab',reviewer?'adminReceive':'mine'))+'</section></div>';
 }
 function render(){
  document.body.dataset.auth=role?'signed-in':'login';
@@ -1055,7 +1056,7 @@ function rankTub(name){const n=['papa','moraya','camote','beterraga','tarwi'].fi
 function history(){
  const filter=filters.historyDate||'';
  const orders=data.orders.filter(o=>!filter||day(o.at)===filter).reverse();
- return '<div class="row split"><h1>Historial</h1>'+button('Exportar a Excel','export','',true)+(data.orders.length?button('Limpiar historial de pruebas','clear-test-orders'):'')+'</div><section class="card"><label>Fecha de solicitud<input type="date" id="historyDate" value="'+esc(filter)+'"></label></section>'+
+ return '<div class="row split"><h1>Historial</h1>'+(role==='Administrador'?button('Exportar a Excel','export','',true):'')+(data.orders.length?button('Limpiar historial de pruebas','clear-test-orders'):'')+'</div><section class="card"><label>Fecha de solicitud<input type="date" id="historyDate" value="'+esc(filter)+'"></label></section>'+
  (orders.map(o=>orderCard(o)+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
  (o.finalReceipt?'<p class="muted">Conformidad final · '+time(o.finalReceipt.at)+'</p>':'')+'</section>').join('')||empty('No hay pedidos para mostrar.'));
 }
@@ -1240,6 +1241,7 @@ function workbook(sheets){
 }
 function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function exportReceived(){
+ if(role!=='Administrador')return;
  const orders=receivedOrders();
  if(!orders.length)return flash('Todavía no hay pedidos recibidos para descargar.');
  const summaryRows=[['Pedido','Fecha solicitud','Local','Área','Estado'],...orders.map(o=>[o.id,time(o.at),o.store,o.area,status(o)])];
@@ -1248,6 +1250,7 @@ function exportReceived(){
  download(workbook([['Pedidos recibidos',summaryRows],['Detalle',detail],['Recepciones',events]]),'pedidos-recibidos-'+day(new Date())+'.xlsx');
 }
 function exportData(){
+ if(role!=='Administrador')return;
  const orders=data.orders;
  const summaryRows=[['ID','Fecha y hora Lima','Restaurante','Área','Estado','Solicitado S/','Aprobado S/','Gasto final S/','Conformidad final fecha y hora Lima','Confirmado por'],...orders.map(o=>[o.id,time(o.at),o.store,o.area,status(o),sum(o.lines,'requested'),sum(o.lines,'approved'),totalFinal(o),o.finalReceipt?time(o.finalReceipt.at):'',o.finalReceipt?.by])];
  const detail=[['Pedido','Producto','Unidad','Grupo','Categoría','Precio referencial','Solicitado','Aprobado','Recibido','Pendiente','Facturado bruto','Descuento','Cantidad cerrada','Fecha de gasto','Comentario','Acuerdo'],...orders.flatMap(o=>o.lines.map(l=>[o.id,l.name,l.unit,l.group,l.category,l.price,l.requested,l.approved,l.received,balance(l),l.gross,l.discount,l.waived,l.spentAt,l.comment,l.note]))];
@@ -1449,7 +1452,7 @@ document.addEventListener('click',e=>{
   }
   if(!role)return;
   if(action==='home-brand'&&tab==='home'&&(role==='Administrador'||isReviewer())&&entryScreen.dataset.mode==='choose'&&['nina','bandejazos'].includes(id)){preferredBrand=id;render();showBrandSplash(id);return;}
-  if(action==='export-received'){exportReceived();return;}
+  if(action==='export-received'){if(role==='Administrador')exportReceived();return;}
   if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshWithdrawals();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
   const admin=role==='Administrador',o=orderBy(id);
