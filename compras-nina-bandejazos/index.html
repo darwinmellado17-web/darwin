@@ -176,6 +176,243 @@ body[data-auth="login"] #app{max-width:none;width:100%;padding:0;margin:0}
 @media(max-width:360px){.login-card{width:calc(100% - 54px);padding:15px}.login-card .actions{gap:7px}.login-brand-title{font-size:56px}.login-decor{opacity:.72}}
 @media(min-width:800px){.login-scene{padding-top:clamp(36px,8vh,88px)}.login-decor{top:53%}.login-card{margin-top:clamp(30px,6vh,70px)}}
 @media(max-height:650px){.login-scene{padding-top:14px;padding-bottom:24px}.login-card{margin-top:22px}.login-brand-title{font-size:clamp(48px,14vw,78px)}}
+
+/* CHICHO · Identidad interior común: petróleo, negro y dorado.
+   Sólo la interfaz autenticada; el ingreso, portadas, permisos y datos se conservan. */
+body[data-auth="signed-in"]{
+ color-scheme:dark;
+ --ch-bg:#071b20;
+ --ch-panel:linear-gradient(155deg,#102b2c,#081314);
+ --ch-edge:#786238;
+ --ch-gold:#e9c572;
+ --ch-heading:#f5dfae;
+ --ch-text:#f7eee0;
+ --ch-muted:#c5d4d2;
+ --ch-control:#101b1a;
+ --ch-line:#2a4548;
+ --ch-primary:linear-gradient(180deg,#f5d68c,#c99b43);
+ --ch-focus:#f4d67f;
+ background:radial-gradient(ellipse at 50% 0%,#1b5758 0%,#0d3036 32%,#071b20 65%,#04080a 100%) fixed;
+ color:var(--ch-text);
+ min-height:100vh;
+}
+body[data-auth="signed-in"]>header{
+ background:linear-gradient(125deg,#081314 0%,#102b2c 55%,#081314 100%);
+ box-shadow:inset 0 -1px #b58f47,0 8px 30px #0004;
+ color:var(--ch-text);
+ padding:20px max(20px,calc((100% - 1120px)/2));
+}
+body[data-auth="signed-in"]>header .brand{gap:14px}
+body[data-auth="signed-in"]>header .brand strong{
+ font-family:Bison,'PedidosDisplay','Arial Narrow',Impact,sans-serif;
+ font-size:clamp(1.8rem,5vw,2.55rem);
+ line-height:1.1;
+ letter-spacing:.065em;
+ color:var(--ch-heading);
+ background:linear-gradient(#fff0c3 4%,#d9ac50 52%,#a56d1d 99%);
+ background-clip:text;
+ -webkit-background-clip:text;
+ -webkit-text-fill-color:transparent;
+ filter:drop-shadow(0 2px 0 #684419);
+}
+body[data-auth="signed-in"]>header small,
+body[data-auth="signed-in"]>header .session-welcome{color:var(--ch-muted)}
+body[data-auth="signed-in"]>header .session-welcome{margin:0 0 7px}
+body[data-auth="signed-in"]>header .row{gap:7px}
+body[data-auth="signed-in"] #app{min-width:0;padding-top:18px}
+body[data-auth="signed-in"] #app h1,
+body[data-auth="signed-in"] #app h2,
+body[data-auth="signed-in"] #app h3,
+body[data-auth="signed-in"] #app legend{color:var(--ch-heading);overflow-wrap:anywhere}
+body[data-auth="signed-in"] #app h1{
+ font-weight:820;
+ letter-spacing:-.025em;
+ font-size:clamp(1.7rem,5.8vw,2.5rem);
+}
+body[data-auth="signed-in"] #app h2{font-weight:750}
+body[data-auth="signed-in"] #app .card{
+ min-width:0;
+ background:var(--ch-panel);
+ border:1px solid var(--ch-edge);
+ border-radius:16px;
+ box-shadow:0 9px 26px #0003;
+}
+body[data-auth="signed-in"] #app .card[data-area-color]{border-inline-start:5px solid var(--area-bg)}
+body[data-auth="signed-in"] :is(#app,header) .area-label[data-area-color="nina-cocina"]{box-shadow:0 0 0 1px #c6ac69}
+body[data-auth="signed-in"] :is(#app,header) .area-label:not([data-area-color]){
+ display:inline-block;
+ padding:.3rem .65rem;
+ border-radius:999px;
+ border:1px solid var(--ch-edge);
+ color:var(--ch-heading);
+ background:#102b2c;
+ font-weight:700;
+}
+body[data-auth="signed-in"] #app .muted{color:var(--ch-muted)}
+body[data-auth="signed-in"] #app .total{color:var(--ch-gold);font-weight:800;font-variant-numeric:tabular-nums}
+body[data-auth="signed-in"] #app .pill:not(.warning),
+body[data-auth="signed-in"] #app .notice:not(.warning){
+ color:#bfeacf;
+ background:#123c31;
+ border:1px solid #317052;
+}
+body[data-auth="signed-in"] #app .warning{
+ color:#ffe1a6;
+ background:#3e2d16;
+ border:1px solid #bc8c35;
+}
+body[data-auth="signed-in"] #app .notice{overflow-wrap:anywhere}
+body[data-auth="signed-in"] :is(#app,header) button{
+ border:1px solid #a48343;
+ background:linear-gradient(155deg,#142b2b,#101b1a);
+ color:#f7e6b8;
+ border-radius:10px;
+ font-weight:650;
+ min-height:42px;
+ line-height:1.25;
+ white-space:normal;
+}
+body[data-auth="signed-in"] :is(#app,header) button:hover:not(:disabled){
+ border-color:#edc977;
+ box-shadow:inset 0 0 0 1px #edc97725;
+}
+body[data-auth="signed-in"] :is(#app,header) button.primary,
+body[data-auth="signed-in"] #app nav button.active{
+ color:#131810;
+ border:1px solid #e9c572;
+ background:var(--ch-primary);
+ box-shadow:0 2px 8px #0003;
+ font-weight:800;
+}
+body[data-auth="signed-in"] #app nav{
+ border:1px solid var(--ch-edge);
+ background:#081416b8;
+ border-radius:13px;
+ padding:8px;
+ gap:6px;
+ margin:0 0 20px;
+}
+body[data-auth="signed-in"] #app nav button{
+ flex:1 0 auto;
+ min-height:42px;
+ padding:8px 11px;
+ font-size:.88rem;
+}
+body[data-auth="signed-in"] :is(#app,header) button[data-action="logout"],
+body[data-auth="signed-in"] #app button:is([data-action="archive"],[data-action="remove-access"],[data-action="cancel"],[data-action="clear-test-orders"]){
+ color:#ffbdb5;
+ border-color:#ba6661;
+ background:#382326;
+}
+body[data-auth="signed-in"] #app :is(input,select,textarea):not([type="checkbox"]):not([type="radio"]){
+ background:#071013;
+ color:var(--ch-text);
+ border:1px solid #9b8555;
+ border-radius:9px;
+ box-shadow:inset 0 2px 7px #0003;
+ min-height:40px;
+ font-size:16px;
+}
+body[data-auth="signed-in"] #app :is(input,textarea)::placeholder{color:#a0b6b3}
+body[data-auth="signed-in"] #app :is(input[type="checkbox"],input[type="radio"]){accent-color:var(--ch-gold)}
+body[data-auth="signed-in"] #app option{background:#0d2629;color:var(--ch-text)}
+body[data-auth="signed-in"] #app input::file-selector-button{
+ background:var(--ch-primary);
+ color:#131810;
+ border:1px solid #e9c572;
+ font-weight:700;
+ border-radius:7px;
+ padding:6px 9px;
+}
+body[data-auth="signed-in"] :is(#app,header) :focus-visible{
+ outline:2px solid var(--ch-focus);
+ outline-offset:2px;
+}
+body[data-auth="signed-in"] #app button:disabled{opacity:.55;cursor:default}
+body[data-auth="signed-in"] #app label{max-width:100%;min-width:0}
+body[data-auth="signed-in"] #app .scroll{
+ border:1px solid var(--ch-line);
+ border-radius:9px;
+ max-width:100%;
+ scrollbar-color:#9f7b38 #081314;
+}
+body[data-auth="signed-in"] #app table{color:var(--ch-text)}
+body[data-auth="signed-in"] #app th{
+ background:#173436;
+ color:var(--ch-heading);
+ border-bottom:1px solid #635231;
+ font-weight:750;
+}
+body[data-auth="signed-in"] #app td{border-bottom:1px solid var(--ch-line)}
+body[data-auth="signed-in"] #app tbody tr:last-child td{border-bottom:0}
+body[data-auth="signed-in"] #app tbody tr:nth-child(even){background:#102c2e66}
+body[data-auth="signed-in"] #app summary{color:var(--ch-heading);font-weight:650}
+body[data-auth="signed-in"] #app .catalog-links a{
+ background:var(--ch-control);
+ color:var(--ch-heading);
+ border-color:var(--ch-edge);
+}
+body[data-auth="signed-in"] #app :is(.catalog-links,.warehouse-shortcuts) a:hover{border-color:var(--ch-gold);color:#fff1c4}
+body[data-auth="signed-in"] #app .warehouse-shortcuts a{color:var(--ch-gold)}
+body[data-auth="signed-in"] #app :is(.check-line,.reg-line){border-color:var(--ch-line)}
+body[data-auth="signed-in"] #app .warehouse-tile{
+ background:linear-gradient(155deg,#102f30,#09191b);
+ border-color:var(--ch-line);
+}
+body[data-auth="signed-in"] #app .warehouse-tile h4{color:var(--ch-text)}
+body[data-auth="signed-in"] #app .warehouse-amount{color:#a6dfb9}
+body[data-auth="signed-in"] #app .warehouse-tile.is-out .warehouse-amount{color:#ffa6a1}
+body[data-auth="signed-in"] #app :is(.warehouse-amount small,.warehouse-tile summary){color:var(--ch-muted)}
+body[data-auth="signed-in"] #app .warehouse-tile details[open]{border-color:var(--ch-line)}
+body[data-auth="signed-in"] #app .stock-filters .in-stock[aria-pressed="true"]{
+ color:#c7f3d4;
+ border-color:#43896b;
+ background:#164b38;
+}
+body[data-auth="signed-in"] #app .stock-filters .out-of-stock[aria-pressed="true"]{
+ color:#ffcac5;
+ border-color:#b75c61;
+ background:#532b31;
+}
+body[data-auth="signed-in"] #app .home-cover{
+ background-color:#081314;
+ border-radius:20px;
+}
+body[data-auth="signed-in"] #app .home-cover.nina{background:#101010 var(--nina-logo) no-repeat center 14px;background-size:auto 58%}
+body[data-auth="signed-in"] #app .home-cover.bandejazos{background:#111a33 var(--bandejazos-poster) no-repeat center top;background-size:contain}
+body[data-auth="signed-in"] #app .home-cover.general{
+ background:radial-gradient(ellipse at 50% 10%,#1b5758,#0d3036 45%,#071b20);
+}
+body[data-auth="signed-in"] #app .home-cover.general:before{background:linear-gradient(0deg,#081314dd,transparent 75%)}
+body[data-auth="signed-in"] #app .home-cover h1{color:#fff0c3;font-size:clamp(1.7rem,6vw,2.8rem)}
+body[data-auth="signed-in"] #app .home-cover p{color:#eff7f3}
+body[data-auth="signed-in"] #app .home-task .counter{color:var(--ch-gold)}
+body[data-auth="signed-in"] #app .home-profile-prompt{border-left:4px solid #d1a752}
+body[data-auth="signed-in"] #app .home-brand-choice button.nina{background:#101010;border-color:#d2a75d}
+body[data-auth="signed-in"] #app .home-brand-choice button.bandejazos{background:#111d3a;border-color:#e645a0}
+body[data-auth="signed-in"] #app .home-brand-choice button[aria-pressed="true"]{outline-color:var(--ch-focus)}
+@media(max-width:520px){
+ body[data-auth="signed-in"]>header{padding:14px 14px 15px;gap:10px}
+ body[data-auth="signed-in"]>header .brand{gap:10px}
+ body[data-auth="signed-in"]>header .brand strong{font-size:1.75rem}
+ body[data-auth="signed-in"]>header .brand-logos img{width:83px;height:51px}
+ body[data-auth="signed-in"][data-brand="nina"]>header .brand-logos .logo-nina{width:60px;height:59px}
+ body[data-auth="signed-in"]>header #session button{min-height:40px;padding:7px 9px;font-size:.82rem}
+ body[data-auth="signed-in"]>header .row{gap:6px}
+ body[data-auth="signed-in"] #app{padding:14px 11px 32px}
+ body[data-auth="signed-in"] #app .card:not(.home-cover){padding:14px}
+ body[data-auth="signed-in"] #app nav:not(.catalog-links){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:17px}
+ body[data-auth="signed-in"] #app nav button{width:100%;min-width:0;padding:8px 5px;min-height:44px}
+ body[data-auth="signed-in"] #app .home-cover.nina{background-size:auto 56%}
+ body[data-auth="signed-in"] #app .warehouse-dashboard{padding:12px}
+ body[data-auth="signed-in"] #app .warehouse-tile{padding:10px 8px}
+ body[data-auth="signed-in"] #app .row>label{max-width:100%}
+ body[data-auth="signed-in"] #app .grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+}
+@media(prefers-reduced-motion:reduce){
+ body[data-auth="signed-in"] #app *{scroll-behavior:auto}
+}
+
 </style><!-- Oswald Bold subset font license:
 Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
 
