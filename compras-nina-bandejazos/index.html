@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Compras | NINA y BANDEJAZOS</title>
-<link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/toro-chicho-180.png">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/toro-chicho-32.png">
+<link rel="manifest" href="manifest.json?v=chicho-v2">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/toro-chicho-pedidos-v2-180.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/toro-chicho-pedidos-v2-32.png">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://compras-nina-bandejazos.onrender.com/?equipo=1">
 <meta property="og:title" content="App de pedidos | NINA y BANDEJAZOS">
@@ -561,7 +561,7 @@ let profileName='',preferredBrand='general',staffDirectory={},staffReady=false,s
 const cleanName=value=>typeof value==='string'?value.trim().replace(/\s+/g,' ').slice(0,80):'';
 function setProfile(user){staffEmail=String(user?.email||'').trim().toLowerCase();profileName='';staffDirectory={};staffReady=false;}
 async function refreshStaff(){try{const names=await rpc('compras_staff_names');profileName=cleanName(names.ownName);staffDirectory=names.directory||{};staffReady=true;}catch(e){staffReady=false;profileName='';staffDirectory={};}}
-function currentBrand(){return area()?.store.toLowerCase()||(role?preferredBrand:'general');}
+function currentBrand(){return role==='Administrador'?'general':area()?.store.toLowerCase()||(role?preferredBrand:'general');}
 let busy=false;
 async function request(fn){
  if(busy)return;
@@ -598,8 +598,8 @@ let entryTimer=null;
 function hideEntry(){if(entryTimer!==null){clearTimeout(entryTimer);entryTimer=null;}entryScreen.hidden=true;entryScreen.dataset.mode='';app.inert=false;appHeader.inert=false;}
 function setEntry(mode,markup){if(entryTimer!==null){clearTimeout(entryTimer);entryTimer=null;}entryScreen.dataset.mode=mode;entryScreen.innerHTML=markup;entryScreen.hidden=false;app.inert=true;appHeader.inert=true;entryScreen.querySelector('button')?.focus({preventScroll:true});}
 function showBrandSplash(brand){if(!['nina','bandejazos'].includes(brand))return;setEntry('splash','<button type="button" class="entry-splash '+brand+'" data-action="dismiss-entry" aria-label="Continuar a '+brand.toUpperCase()+'"></button>');entryTimer=setTimeout(hideEntry,brand==='bandejazos'?1900:1500);}
-function chooseEntry(){if(role!=='Administrador'&&!isReviewer())return;setEntry('choose','<div class="entry-welcome"><div class="entry-stage"><div class="entry-mascot" role="img" aria-label="Chicho sosteniendo ambos restaurantes"></div><button type="button" class="entry-held nina" data-action="home-brand" data-id="nina" aria-label="Entrar a NINA"><span aria-hidden="true"></span></button><button type="button" class="entry-held bandejazos" data-action="home-brand" data-id="bandejazos" aria-label="Entrar a BANDEJAZOS"><span aria-hidden="true"></span></button></div><h1 class="entry-title">PEDIDOS</h1><p class="entry-hint">Elige tu local</p></div>');}
-function startEntry(){if(!role)return;if(area())showBrandSplash(currentBrand());else if(role==='Administrador'||isReviewer())chooseEntry();}
+function chooseEntry(){if(!isReviewer())return;setEntry('choose','<div class="entry-welcome"><div class="entry-stage"><div class="entry-mascot" role="img" aria-label="Chicho sosteniendo ambos restaurantes"></div><button type="button" class="entry-held nina" data-action="home-brand" data-id="nina" aria-label="Entrar a NINA"><span aria-hidden="true"></span></button><button type="button" class="entry-held bandejazos" data-action="home-brand" data-id="bandejazos" aria-label="Entrar a BANDEJAZOS"><span aria-hidden="true"></span></button></div><h1 class="entry-title">PEDIDOS</h1><p class="entry-hint">Elige tu local</p></div>');}
+function startEntry(){if(!role)return;if(role==='Administrador'){preferredBrand='general';hideEntry();return;}if(area())showBrandSplash(currentBrand());else if(isReviewer())chooseEntry();}
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pen = value => new Intl.NumberFormat('es-PE',{style:'currency',currency:'PEN'}).format(value);
@@ -684,7 +684,7 @@ function home(){
  const title=profileName?'Hola, '+esc(profileName):'¡Hola!';
  const local=own?own.store:(brand==='general'?'NINA Y BANDEJAZOS':brand.toUpperCase());
  const task=(count,label,desc,action,id)=>'<section class="card home-task"><span class="counter">'+count+'</span><h2>'+label+'</h2><p class="muted">'+desc+'</p>'+button('Revisar',action,id,true)+'</section>';
- const choices=own?'':'<div class="row split home-intro"><p class="muted">Acceso a ambos locales.</p>'+button('Cambiar local','choose-local')+'</div>';
+ const choices=own?'':'<div class="row split home-intro"><p class="muted">Acceso a ambos locales.</p>'+(reviewer?button('Cambiar local','choose-local'):'')+'</div>';
  return '<section class="card home-cover '+brand+'"><span class="eyebrow">PEDIDOS · '+esc(local)+'</span><h1>'+title+'</h1><p>¿Qué haremos hoy?</p></section>'+choices+
  (!profileName?'<section class="card home-profile-prompt"><h2>Nombre pendiente</h2><p>'+ (admin?'Registra tu nombre desde Accesos.':'El administrador registrará tu nombre en Accesos.')+'</p>'+(admin?button('Ir a Accesos','tab','access',true):'')+'</section>':'')+
  '<p class="home-intro"><strong>No te olvides:</strong> '+(admin?'revisar los pedidos que harás y descargar los pedidos recibidos.':reviewer?'revisar las recepciones de ambos locales.':'revisar los pedidos que harás y las recepciones de tu área.')+'</p>'+
@@ -1431,7 +1431,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button[data-action]');if(!b)return;
  const {action,id}=b.dataset;
  if(action==='dismiss-entry'&&entryScreen.dataset.mode==='splash'){hideEntry();return;}
- if(action==='choose-local'&&tab==='home'&&(role==='Administrador'||isReviewer())){chooseEntry();return;}
+ if(action==='choose-local'&&tab==='home'&&isReviewer()){chooseEntry();return;}
  if(action==='receipt-status'&&tab==='adminReceive'&&(role==='Administrador'||isReviewer())&&['pending','closed'].includes(id)){
    filters.receiptStatus=id;render();app.querySelector('[data-action="receipt-status"][aria-pressed="true"]')?.focus();return;
   }
@@ -1451,7 +1451,7 @@ document.addEventListener('click',e=>{
    hideEntry();role='';setProfile(null);preferredBrand='general';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
-  if(action==='home-brand'&&tab==='home'&&(role==='Administrador'||isReviewer())&&entryScreen.dataset.mode==='choose'&&['nina','bandejazos'].includes(id)){preferredBrand=id;render();showBrandSplash(id);return;}
+  if(action==='home-brand'&&tab==='home'&&isReviewer()&&entryScreen.dataset.mode==='choose'&&['nina','bandejazos'].includes(id)){preferredBrand=id;render();showBrandSplash(id);return;}
   if(action==='export-received'){if(role==='Administrador')exportReceived();return;}
   if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshWithdrawals();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
