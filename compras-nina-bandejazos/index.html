@@ -1074,100 +1074,73 @@ function history(){
  (orders.map(o=>orderCard(o)+summary(o)+table(['Producto','Pedido','Aprobado','Recibido'],o.lines.map(l=>quantityColumns(o,l)))+
  (o.finalReceipt?'<p class="muted">Conformidad final · '+time(o.finalReceipt.at)+'</p>':'')+'</section>').join('')||empty('No hay pedidos para mostrar.'));
 }
-const periods={daily:'Diario',weekly:'Semanal',fortnight:'Quincenal',monthly:'Mensual'};
+// Dashboard de compras: sólo cuatro reportes, todos valorizados con la misma base.
 function periodBounds(date,mode){
- const d=new Date(date+'T00:00:00Z'), y=d.getUTCFullYear(), m=d.getUTCMonth(), n=d.getUTCDate();
- let start,end;
- if(mode==='monthly'){start=new Date(Date.UTC(y,m,1));end=new Date(Date.UTC(y,m+1,1));}
- else if(mode==='fortnight'){
-  start=new Date(Date.UTC(y,m,n<=15?1:16));
-  end=n<=15?new Date(Date.UTC(y,m,16)):new Date(Date.UTC(y,m+1,1));
- }else{
-  start=new Date(d);
-  if(mode==='weekly')start.setUTCDate(n-(d.getUTCDay()+6)%7);
-  end=new Date(start);end.setUTCDate(start.getUTCDate()+(mode==='weekly'?7:1));
- }
+ const d=new Date(date+'T00:00:00Z'),y=d.getUTCFullYear(),m=d.getUTCMonth(),n=d.getUTCDate();
+ if(mode==='monthly')return {start:new Date(Date.UTC(y,m,1)).toISOString().slice(0,10),end:new Date(Date.UTC(y,m+1,1)).toISOString().slice(0,10)};
+ const start=new Date(d);start.setUTCDate(n-(d.getUTCDay()+6)%7);
+ const end=new Date(start);end.setUTCDate(start.getUTCDate()+7);
  return {start:start.toISOString().slice(0,10),end:end.toISOString().slice(0,10)};
 }
-function priorDay(date){
- const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-1);
- return d.toISOString().slice(0,10);
+function priorDay(date){const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()-1);return d.toISOString().slice(0,10)}
+const periodLabel=p=>formattedDay(p.start)+' – '+formattedDay(priorDay(p.end));
+function purchaseSupplier(line,order,date){
+ const block=supplierBlock(line,order.store,date);
+ if(block.startsWith('Verduras '))return 'ROCÍO VERDURAS';
+ if(block==='Frutas'||block==='Pedido especial')return 'LILI FRUTAS';
+ if(block.startsWith('Acuario '))return 'ACUARIO';
+ if(block==='Carnes – Omar')return 'OMAR CARNES';
+ if(block==='Carnes – Liseth Chanchos')return 'LISETH CHANCHOS';
+ if(block==='Carnes – Lomo fino')return 'LOMO FINO (proveedor por identificar)';
+ if(block===organicSupplier)return organicSupplier;
+ if(block==='Riko Pollo')return 'RIKO POLLO';
+ if(block==='Hielo')return 'HIELO (proveedor por identificar)';
+ return (block||'Sin rubro')+' (proveedor por identificar)';
 }
-const periodLabel=p=>p.start.split('-').reverse().join('/')+' – '+priorDay(p.end).split('-').reverse().join('/');
-const percent=(value,base)=>base>0?(100*value/base).toFixed(1)+' %':'—';
-const change=(value,prev)=>prev>0?((value>prev?'+':'')+percent(value-prev,prev)):'—';
-const dashboardOrderDate=o=>typeof orderTargetDate==='function'?orderTargetDate(o):day(o.at);
-const dashboardSection=(l,o)=>{
- const section=sectionFor(l);
- return section===organicSupplier?supplierBlock(l,o.store,dashboardOrderDate(o)):l.group||section;
-};
-function dashboardDeliveries(orders,period,store,title){
- const rows=pedidosAnalytics.sections(orders,period,dashboardOrderDate,dashboardSection,store);
- const amounts=e=>e.amounts.map(([unit,n])=>qty(n)+' '+esc(unit)).join(' · ');
- return '<h3>'+title+' · '+periodLabel(period)+'</h3>'+
-  (rows.length?rows.map(e=>'<details class="reg-line"><summary><strong>'+esc(e.section)+'</strong> · '+e.orders+
-   (e.orders===1?' pedido':' pedidos')+' · Cumplimiento: '+percent(e.complete,e.reviewed)+
-   (e.issue?' · '+e.issue+' con faltante o daño':'')+'</summary><p>Pedido al proveedor: <strong>'+amounts(e)+'</strong> · Valor aprobado: <strong>'+pen(e.requested)+
-   '</strong></p><p class="muted">Ítems: '+e.complete+' completos · '+e.issue+' con faltante o daño · '+e.pending+' por verificar · '+e.incident+' con incidencia reportada</p></details>').join(''):'<p class="muted">Sin compras a proveedor aprobadas para este periodo.</p>');
+function purchaseRows(orders){
+ const out=[];
+ for(const o of orders){
+  if(!o.approvedAt||o.cancelledAt||o.testArchivedAt)continue;
+  const target=orderTargetDate(o);
+  for(const l of o.lines||[]){
+   const stock=Math.max(0,Number(l.fromStock)||0),approved=Math.max(0,(Number(l.approved)||0)-stock);
+   // Received quantities include Almacén. Never charge its internal transfers.
+   const received=Math.max(0,Math.min(approved,(Number(l.received)||0)-stock));
+   const actual=Boolean(l.spentAt&&l.gross!==null&&l.gross!==undefined&&Number.isFinite(Number(l.gross)));
+   if(!actual&&!received)continue;
+   const cents=actual?Math.max(0,Math.round((Number(l.gross)-(Number(l.discount)||0))*100)):Math.max(0,Math.round(received*(Number(l.price)||0)*100));
+   if(!actual&&!(Number(l.price)>0))continue;
+   const date=actual?(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(l.spentAt)?l.spentAt:day(l.spentAt)):target;
+   if(!date||!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
+   out.push({date,store:o.store,supplier:purchaseSupplier(l,o,target),name:l.name,unit:l.unit,key:norm(l.name)+'|'+norm(l.unit),quantity:Math.round(received*1000)/1000,cents,actual});
+  }
+ }
+ return out;
 }
-function purchaseMetrics(orders,period){
- const inside=date=>date&&date>=period.start&&date<period.end;
- const current=orders.filter(o=>inside(dashboardOrderDate(o)));
- const reviewed=current.filter(o=>o.approvedAt);
- const requested=current.reduce((n,o)=>n+sum(o.lines,'requested'),0);
- const approved=reviewed.reduce((n,o)=>n+sum(o.lines,'approved'),0);
- const received=reviewed.reduce((n,o)=>n+sum(o.lines,'received'),0);
- const reviewedValue=reviewed.reduce((n,o)=>n+sum(o.lines,'requested'),0);
- const closed=reviewed.filter(o=>o.finalReceipt&&o.lines.some(l=>l.approved>0));
- const closedWithShortages=closed.filter(o=>o.lines.some(l=>l.waived>0));
- const final=orders.flatMap(o=>o.lines).filter(l=>inside(l.spentAt)).reduce((n,l)=>n+(l.gross||0)-(l.discount||0),0);
- return {count:current.length,requested,approved,received,reviewedValue,closed:closed.length,shortages:closedWithShortages.length,final};
+function inPurchasePeriod(rows,p,store=''){return rows.filter(r=>r.date>=p.start&&r.date<p.end&&(!store||r.store===store))}
+const purchaseSum=rows=>rows.reduce((n,l)=>n+l.cents,0);
+function purchaseRank(rows,key){
+ const m=new Map();
+ for(const r of rows){
+  const k=key==='supplier'?r.supplier:r.key;
+  const e=m.get(k)||{name:key==='supplier'?r.supplier:r.name,unit:r.unit,cents:0,quantity:0};
+  e.cents+=r.cents;e.quantity+=r.quantity;m.set(k,e);
+ }
+ return [...m.values()].sort((a,b)=>b.cents-a.cents||a.name.localeCompare(b.name,'es'));
 }
 function dashboard(){
- const mode=filters.dashPeriod||'monthly', anchor=filters.dashDate||day(new Date());
- const selected=periodBounds(anchor,mode), previous=periodBounds(priorDay(selected.start),mode);
- const month=periodBounds(anchor,'monthly'), todayPeriod=periodBounds(anchor,'daily');
- const monthly=purchaseMetrics(data.orders.filter(o=>!o.cancelledAt),month);
- const deliveryStore=filters.dashDeliveryStore||'', rankingArea=filters.dashArea||'';
- const timeline=[selected];
- while(timeline.length<6)timeline.push(periodBounds(priorDay(timeline.at(-1).start),mode));
- const byStore=Object.fromEntries(stores.map(store=>[store,data.orders.filter(o=>o.store===store&&!o.cancelledAt)]));
- const values=Object.fromEntries(stores.map(store=>[store,purchaseMetrics(byStore[store],selected)]));
- const before=Object.fromEntries(stores.map(store=>[store,purchaseMetrics(byStore[store],previous)]));
- const comparisons=[
-  ['Pedidos solicitados',x=>x.count],
-  ['Valor solicitado',x=>pen(x.requested)],
-  ['Crecimiento del valor solicitado', (x,y)=>change(x.requested,y.requested)],
-  ['Crecimiento del número de pedidos',(x,y)=>change(x.count,y.count)],
-  ['Compra aprobada',x=>pen(x.approved)],
-  ['Gasto registrado',x=>pen(x.final)],
-  ['Valor medio por pedido',x=>x.count?pen(x.requested/x.count):'—'],
-  ['Valor aprobado / solicitado revisado',x=>percent(x.approved,x.reviewedValue)],
-  ['Valor recibido / aprobado',x=>percent(x.received,x.approved)],
-  ['Pedidos cerrados con faltantes',x=>x.closed?x.shortages+' de '+x.closed+' ('+percent(x.shortages,x.closed)+')':'—']
- ];
- function rotation(title,items,ascending){
-  const list=items.slice().sort((a,b)=>(ascending?a.count-b.count:b.count-a.count)||a.name.localeCompare(b.name,'es')).slice(0,5);
-  return '<h3>'+title+'</h3>'+(list.length?table(['Producto','Pedidos','Cantidad solicitada'],list.map(p=>[esc(p.name),p.count,qty(p.quantity)+' '+esc(p.unit)])):'<p class="muted">Sin pedidos en el periodo.</p>');
- }
- return '<h1>Dashboard de pedidos</h1><section class="card"><div class="row"><label>Frecuencia<select id="dashPeriod">'+
- Object.entries(periods).map(([id,label])=>'<option value="'+id+'"'+(id===mode?' selected':'')+'>'+label+'</option>').join('')+
- '</select></label><label>Fecha de referencia<input type="date" id="dashDate" value="'+esc(anchor)+'"></label></div></section>'+
- '<section class="card"><h2>Total solicitado del mes</h2><p class="muted">'+periodLabel(month)+' · Ambos restaurantes, todas las áreas</p><p class="total">'+pen(monthly.requested)+' · '+monthly.count+' pedidos</p><p class="muted">Valor estimado al solicitar, sin pedidos cancelados; no equivale a gasto registrado.</p></section>'+
-  '<section class="card"><h2>Entregas por sección</h2><label>Restaurante<select id="dashDeliveryStore"><option value="">Ambos restaurantes</option>'+options(stores,deliveryStore)+'</select></label>'+
-  '<p class="muted">Día y mes de la fecha de referencia. Solo compras aprobadas a proveedor; se excluye lo cubierto por Almacén. El cumplimiento es el porcentaje de ítems completos entre los revisados. Lo que sigue por verificar, incluidas las entregas parciales que mezclan Almacén y proveedor, no se cuenta como falla. Toca una sección para ver cuánto se pidió. Las incidencias incluyen faltantes o daños reportados, incluso si luego se repusieron.</p>'+
-  dashboardDeliveries(data.orders,todayPeriod,deliveryStore,'Día')+dashboardDeliveries(data.orders,month,deliveryStore,'Mes')+'</section>'+
-  '<section class="card"><h2>Comparativo por local</h2><p class="muted">'+periodLabel(selected)+' · Periodo anterior '+periodLabel(previous)+'</p>'+
- table(['Indicador',...stores],comparisons.map(([label,format])=>[label,...stores.map(store=>format(values[store],before[store]))]))+
- '<p class="muted">El crecimiento compara con el periodo anterior. El guion indica que no hay una base para calcular el porcentaje.</p></section>'+
- '<section class="card"><h2>Evolución de lo solicitado</h2>'+table(['Periodo',...stores],timeline.slice().reverse().map(p=>[periodLabel(p),...stores.map(store=>{
-  const m=purchaseMetrics(byStore[store],p);return pen(m.requested)+' · '+m.count+' pedidos';
- })]))+'</section>'+
- '<h2>Productos más y menos pedidos por área</h2><p class="muted">'+periodLabel(month)+' · Por frecuencia de solicitud y presentación. No mide consumo de cocina. La lista de menos pedidos incluye solo productos solicitados al menos una vez.</p><label>Área<select id="dashArea"><option value="">Todas las áreas</option>'+options(areas.map(a=>a.id),rankingArea)+'</select></label><div class="grid" style="margin-top:12px">'+
-  areas.filter(a=>!rankingArea||a.id===rankingArea).map(a=>{
-   const ranked=pedidosAnalytics.ranking(data.orders,a.id,month,dashboardOrderDate);
-   return '<section class="card"'+areaColorAttr(a.id)+'><h2>'+areaLabel(a.id)+'</h2>'+rotation('Más pedidos',ranked,false)+rotation('Menos pedidos',ranked,true)+'</section>';
-  }).join('')+'</div>';
+ const anchor=filters.dashDate||day(new Date()),mode=filters.dashPeriod==='weekly'?'weekly':'monthly',store=filters.dashDeliveryStore||'';
+ const week=periodBounds(anchor,'weekly'),month=periodBounds(anchor,'monthly'),selected=mode==='weekly'?week:month;
+ const all=purchaseRows(data.orders),weekly=inPurchasePeriod(all,week),monthly=inPurchasePeriod(all,month),ranking=inPurchasePeriod(all,selected,store);
+ const money=n=>pen(n/100),totals=rows=>table(['Local','Compras (S/)'],[...stores.map(s=>[esc(s),money(purchaseSum(rows.filter(r=>r.store===s)))]),['<strong>TOTAL</strong>','<strong>'+money(purchaseSum(rows))+'</strong>']]);
+ const supplier=purchaseRank(ranking,'supplier'),products=purchaseRank(ranking,'product');
+ const actualCount=all.filter(r=>r.actual).length;
+ return '<h1>Dashboard de compras</h1><section class="card"><label>Fecha de referencia<input type="date" id="dashDate" value="'+esc(anchor)+'"></label><p class="muted">Compras recibidas de proveedor, sin transferencias de almacén ni pedidos cancelados. '+(actualCount?'Valor registrado cuando existe; las demás compras se estiman con el precio del pedido.':'Importes estimados según cantidad recibida y precio del pedido; aún no hay gastos de factura registrados.')+' Las estimaciones se agrupan por fecha de compra solicitada; los importes registrados, por fecha de gasto. No representa pagos realizados.</p></section>'+
+ '<section class="card"><h2>Compras semanales por local</h2><p class="muted">'+periodLabel(week)+'</p>'+totals(weekly)+'</section>'+
+ '<section class="card"><h2>Compras mensuales</h2><p class="muted">'+periodLabel(month)+'</p>'+totals(monthly)+'</section>'+
+ '<section class="card"><div class="row"><label>Periodo de los rankings<select id="dashPeriod"><option value="weekly"'+(mode==='weekly'?' selected':'')+'>Semana</option><option value="monthly"'+(mode==='monthly'?' selected':'')+'>Mes</option></select></label><label>Local<select id="dashDeliveryStore"><option value="">Ambos locales</option>'+options(stores,store)+'</select></label></div><p class="muted">'+periodLabel(selected)+'</p></section>'+
+ '<section class="card"><h2>Compras por proveedor</h2><p class="total">'+money(purchaseSum(ranking))+'</p>'+(supplier.length?table(['Proveedor','Valor en soles'],supplier.map(p=>[esc(p.name),money(p.cents)])):'<p class="muted">No hay compras recibidas en este periodo.</p>')+'</section>'+
+ '<section class="card"><h2>Productos con mayor gasto</h2><p class="muted">Ordenados de mayor a menor valor en soles.</p>'+(products.length?table(['Producto','Cantidad','Valor en soles'],products.map(p=>[esc(p.name),qty(p.quantity)+' '+esc(p.unit),money(p.cents)])):'<p class="muted">No hay compras recibidas en este periodo.</p>')+'</section>';
 }
 function productFields(p={prices:[]}){
  return '<div class="row"><label>Producto<input required name="name" maxlength="150" value="'+esc(p.name)+'"></label><label>UND (unidad de medida)<input required name="unit" maxlength="30" placeholder="kg, und, pqt, caja" value="'+esc(p.unit)+'"></label><label>Cantidad por presentación<input type="number" required name="packQuantity" min="0.001" max="999999" step="0.001" value="'+esc(p.packQuantity??1)+'"></label><label>Precio por presentación S/ <input type="number" name="price" step="0.001" min="0" required value="'+esc(price(p))+'"></label><label>Rubro<select name="group">'+options(groups,p.group)+'</select></label><label>Categoría de abarrotes<select name="category"><option value="">Sin categoría</option>'+options(categories,p.category)+'</select></label></div>';
