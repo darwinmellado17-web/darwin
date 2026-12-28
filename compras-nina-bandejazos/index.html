@@ -449,6 +449,8 @@ body:has(#entryScreen:not([hidden])) .app-signature{display:none}
  body[data-auth="signed-in"] .app-signature{padding:0 12px 18px}
 }
 
+body[data-auth="signed-in"]>header #session button.app-nav-icon{display:inline-grid;place-items:center;flex:0 0 48px;width:48px;height:48px;min-height:48px;padding:0;border:1px solid #c9a253;background:#102a31;color:#f4d58f;border-radius:10px}
+body[data-auth="signed-in"]>header #session button.app-nav-icon:hover{border-color:#f4d58f;background:#17383d;color:#ffe5a1}
 </style><!-- Oswald Bold subset font license:
 Copyright 2016 The Oswald Project Authors (https://github.com/googlefonts/OswaldFont)
 
@@ -709,10 +711,25 @@ function home(){
  '<section class="card home-task"><span class="counter">'+receipts.length+'</span><h2>Pedidos recibidos</h2><p class="muted">'+(admin?'Descarga en Excel las recepciones registradas.':reviewer?'Revisa las recepciones registradas de ambos locales.':'Consulta las recepciones registradas de tu área.')+'</p>'+
  (admin?'<button type="button" data-action="export-received"'+(receipts.length?'':' disabled')+'>Descargar Excel</button>':button(reviewer?'Revisar recepciones':'Ver mis pedidos','tab',reviewer?'adminReceive':'mine'))+'</section></div>';
 }
+function appNavIcon(action){
+ const refresh=action==='refresh',label=refresh?'Actualizar app':'Salir de PEDIDOS';
+ const icon=refresh?'<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>':'<path d="M12 2v10"/><path d="M6.3 5.9a8.5 8.5 0 1 0 11.4 0"/>';
+ return '<button type="button" class="app-nav-icon" data-action="'+action+'" aria-label="'+label+'" title="'+label+'"><svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+icon+'</svg></button>';
+}
+function hasUnsavedEdits(){
+ if([draft,approval,receiptDraft,checklistDraft].some(x=>Object.keys(x).length>0)||neededOnDraft)return true;
+ return [...app.querySelectorAll('form input,form textarea,form select')].some(e=>{
+  if(e.disabled||e.type==='hidden'||['submit','button','reset'].includes(e.type))return false;
+  if(e.type==='checkbox'||e.type==='radio')return e.checked!==e.defaultChecked;
+  if(e.type==='file')return Boolean(e.files?.length);
+  if(e.tagName==='SELECT'){const options=[...e.options];const defaults=options.filter(o=>o.defaultSelected);return defaults.length?options.some(o=>o.selected!==o.defaultSelected):e.selectedIndex>0;}
+  return e.value!==e.defaultValue;
+ });
+}
 function render(){
  document.body.dataset.auth=role?'signed-in':'login';
  document.body.dataset.brand=currentBrand();
- session.innerHTML=role?'<div class="row">'+areaLabel(role)+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+button('Actualizar','refresh')+button('Salir','logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
+ session.innerHTML=role?'<div class="row">'+areaLabel(role)+button('Alertas'+(alertsForRole().some(a=>!a.readAt)?' ('+alertsForRole().filter(a=>!a.readAt).length+')':''),'alerts')+button('Contraseña','password')+appNavIcon('refresh')+appNavIcon('logout')+'</div>':'<span class="pill warning">Acceso seguro</span>';
  if(!role){
   app.innerHTML="<section class=\"login-scene\"><svg class=\"login-decor login-flame\" viewBox=\"220 270 460 635\" aria-hidden=\"true\"><image href=\""+homeLocalArt.nina+"\" x=\"0\" y=\"0\" width=\"899\" height=\"1599\"/></svg><img class=\"login-decor login-mask\" src=\""+homeLocalArt.bandejazos+"\" alt=\"\" aria-hidden=\"true\"><h1 class=\"login-brand-title\">PEDIDOS</h1><div class=\"login-security\"><svg aria-hidden=\"true\" viewBox=\"0 0 24 24\"><rect x=\"5\" y=\"10\" width=\"14\" height=\"11\" rx=\"2\"/><path d=\"M8 10V7a4 4 0 0 1 8 0v3\"/><path d=\"M12 14v3\"/></svg>Acceso seguro</div><section class=\"login-card\"><h2>Ingresar</h2><p class=\"muted\">Usa el correo asignado a tu acceso.</p><form id=\"login\"><label>Correo<input type=\"email\" name=\"email\" autocomplete=\"username\" required></label><label>Contraseña<input type=\"password\" name=\"password\" autocomplete=\"current-password\" required></label><div class=\"actions\"><button class=\"primary\" name=\"mode\" value=\"login\">Ingresar</button><button name=\"mode\" value=\"register\">Crear cuenta</button><button name=\"mode\" value=\"reset\">Recuperar contraseña</button></div></form>"+(notice?'<p role="status">'+esc(notice)+'</p>':'')+'</section><p class="login-foot">NINA · BANDEJAZOS</p><p class="torito-signature">Creado por <strong>TORITO TECHNOLOGY</strong> <span class="signature-version">· V2.0</span></p></section>';
   return;
@@ -1434,13 +1451,14 @@ document.addEventListener('click',e=>{
  }
  request(async()=>{
   if(action==='logout'){
-   const {error}=await db.auth.signOut();if(error)throw error;
+   if(hasUnsavedEdits()&&!confirm('Hay cambios sin guardar. ¿Salir sin guardarlos?'))return;
+   const {error}=await db.auth.signOut({scope:'local'});if(error)throw error;
    hideEntry();role='';setProfile(null);preferredBrand='general';data=emptyData();draft={};neededOnDraft='';approval={};receiptDraft={};checklistDraft={};catalogSearch='';catalogGroup='';next('');return;
   }
   if(!role)return;
   if(action==='home-brand'&&tab==='home'&&isReviewer()&&entryScreen.dataset.mode==='choose'&&['nina','bandejazos'].includes(id)){preferredBrand=id;render();showBrandSplash(id);return;}
   if(action==='export-received'){if(role==='Administrador')exportReceived();return;}
-  if(action==='refresh'){await refresh();if(tab==='warehouse')await refreshWithdrawals();flash('Datos actualizados desde Supabase.');return;}
+  if(action==='refresh'){if(hasUnsavedEdits()){alert('Guarda o termina la edición antes de actualizar. Tus cambios siguen en pantalla.');return;}await refresh();if(tab==='warehouse')await refreshWithdrawals();flash('Datos actualizados desde Supabase.');return;}
   if(action==='password'){next('password');return;}
   const admin=role==='Administrador',o=orderBy(id);
   if(action==='alerts'){await refresh();next('alerts');return;}
@@ -1655,7 +1673,7 @@ if(db)db.auth.getSession().then(({data:sessionData})=>{
  if(sessionData.session&&!recovery)request(async()=>{setProfile(sessionData.session.user);await refresh();next(tab);startEntry();});
 });
 setInterval(()=>{
- if(!role||busy||document.hidden||!entryScreen.hidden)return;
+ if(!role||busy||document.hidden||!entryScreen.hidden||hasUnsavedEdits())return;
  const active=document.activeElement;
  if(active&&['INPUT','TEXTAREA','SELECT'].includes(active.tagName))return;
  request(async()=>{const before=JSON.stringify([data,profileName,staffDirectory,staffReady]);await refresh();if(JSON.stringify([data,profileName,staffDirectory,staffReady])!==before)render();});
